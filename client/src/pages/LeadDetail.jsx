@@ -7,6 +7,7 @@ import { ArrowLeft, Phone, MessageCircle, Trash2, CheckCircle2, X } from 'lucide
 export default function LeadDetail({ user }) {
   const canDeleteLead = user?.role === 'Super Admin';
   const canReassignStore = ['Area Sales Manager', 'Super Admin'].includes(user?.role);
+  const canAssignExec = ['Store Manager', 'Area Sales Manager', 'Super Admin'].includes(user?.role);
   const canSmReview = user?.role === 'Store Manager';
   const canAsmReview = ['Area Sales Manager', 'Super Admin'].includes(user?.role);
   const { id } = useParams();
@@ -14,6 +15,8 @@ export default function LeadDetail({ user }) {
 
   const [lead, setLead] = useState(null);
   const [stores, setStores] = useState([]);
+  const [users, setUsers] = useState([]);
+  const [assignedTo, setAssignedTo] = useState('');
   const [loading, setLoading] = useState(true);
 
   const [noteText, setNoteText] = useState('');
@@ -37,10 +40,12 @@ export default function LeadDetail({ user }) {
   const [customLossReason, setCustomLossReason] = useState('');
 
   useEffect(() => {
-    Promise.all([api(`/api/leads/${id}`), api('/api/stores')])
-      .then(([l, st]) => {
+    Promise.all([api(`/api/leads/${id}`), api('/api/stores'), api('/api/users')])
+      .then(([l, st, us]) => {
         setLead(l);
         setStores(st);
+        setUsers(us);
+        setAssignedTo(l.assigned_to || '');
         setReminder(l.reminder_date || '');
         setCustomerName(l.customer_name || '');
         setCustomerMobile(l.customer_mobile || '');
@@ -66,6 +71,7 @@ export default function LeadDetail({ user }) {
     setLead(updated);
     setReminder(updated.reminder_date || '');
     setSelectedStore(updated.store_id || '');
+    setAssignedTo(updated.assigned_to || '');
   }
 
   async function handleAddNote(e) {
@@ -417,6 +423,35 @@ export default function LeadDetail({ user }) {
               </div>
             )}
           </div>
+
+          {canAssignExec && (
+            <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-2.5">
+              <div className="text-[11px] font-bold tracking-wider uppercase text-slate-500">
+                Assign Sales Executive
+              </div>
+              <select
+                value={assignedTo}
+                onChange={(e) => setAssignedTo(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:border-[#C40030] focus:outline-none"
+              >
+                <option value="">Unassigned</option>
+                {users
+                  .filter((u) => u.active && (!lead.store_id || u.store_id === lead.store_id))
+                  .map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name} ({u.role})
+                    </option>
+                  ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => patchLead({ assigned_to: assignedTo })}
+                className="w-full py-2 rounded-lg bg-[#C40030] hover:bg-[#9E0025] text-white text-xs font-semibold"
+              >
+                Save Executive
+              </button>
+            </div>
+          )}
 
           {(['LOST', 'DROPPED', 'OPEN'].includes(lead.status) || lead.sm_review_status) && (
             <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">

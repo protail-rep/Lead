@@ -494,6 +494,13 @@ app.patch('/api/leads/:id', requireAuth, asyncHandler(async (req, res) => {
   ) {
     return res.status(403).json({ detail: 'Only Area Sales Managers or Super Admins can reassign stores.' });
   }
+  if (
+    !['Store Manager', 'Area Sales Manager', 'Super Admin'].includes(req.user.role) &&
+    fields.assigned_to !== undefined &&
+    fields.assigned_to !== existing.assigned_to
+  ) {
+    return res.status(403).json({ detail: 'Only Managers or Super Admins can assign sales executives.' });
+  }
   const nextStoreId = fields.store_id !== undefined ? fields.store_id : existing.store_id;
   let nextAssigned = fields.assigned_to !== undefined ? fields.assigned_to : existing.assigned_to;
   if (fields.store_id !== undefined && fields.store_id !== existing.store_id && fields.assigned_to === undefined) {
