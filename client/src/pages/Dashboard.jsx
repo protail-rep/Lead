@@ -125,28 +125,29 @@ export default function Dashboard({ user }) {
       </div>
 
       {/* Top 5 Status Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+      <div className="grid grid-cols-5 gap-1.5 sm:gap-4">
         {statusCards.map((card) => {
           const Icon = card.icon;
+          const borderAccent = card.accent.replace('border-l-', 'border-t-');
           return (
             <button
               key={card.key}
               onClick={() => drillDown('', card.key)}
-              className={`text-left bg-white rounded-xl border border-slate-200 border-l-4 ${card.accent} p-5 hover:shadow-sm transition-shadow`}
+              className={`bg-white rounded-xl border border-slate-200 border-t-4 ${borderAccent} sm:border-t sm:border-t-slate-200 sm:border-l-4 ${card.accent} p-2 sm:p-5 hover:shadow-sm transition-shadow flex flex-col items-center text-center sm:items-stretch sm:text-left justify-between`}
             >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <div className="flex items-center justify-center sm:justify-between w-full">
+                <span className="text-[9px] sm:text-xs font-bold sm:font-semibold uppercase tracking-tight sm:tracking-wider text-slate-500 leading-tight">
                   {card.label}
                 </span>
-                <span className={`p-1.5 rounded-lg ${card.badge}`}>
+                <span className={`hidden sm:inline-flex p-1.5 rounded-lg ${card.badge}`}>
                   <Icon className="w-4 h-4" />
                 </span>
               </div>
-              <div className="mt-3 flex items-baseline justify-between">
-                <span className="font-display text-3xl font-extrabold text-slate-900">
+              <div className="mt-1.5 sm:mt-3 flex flex-col sm:flex-row sm:items-baseline sm:justify-between w-full gap-0.5">
+                <span className="font-display text-lg sm:text-3xl font-extrabold text-slate-900 leading-none">
                   {card.count}
                 </span>
-                <span className="text-sm font-semibold text-slate-500">
+                <span className="text-[10px] sm:text-sm font-semibold text-slate-500 whitespace-nowrap">
                   {formatLakh(card.value)}
                 </span>
               </div>
@@ -156,7 +157,7 @@ export default function Dashboard({ user }) {
       </div>
 
       {/* Second KPI Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
         <button
           onClick={() => navigate('/leads?filter=today_leads')}
           className="text-left bg-white rounded-xl border border-slate-200 p-5 flex items-center justify-between hover:border-slate-300 hover:shadow-sm transition-all"
