@@ -1,0 +1,548 @@
+import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { api, formatLakh, getToken } from '../api';
+import {
+  Clock,
+  Calendar,
+  AlertTriangle,
+  CheckCircle2,
+  XCircle,
+  MinusCircle,
+  Flame,
+  Hourglass,
+  ClipboardCheck,
+  ShieldAlert,
+  Download,
+} from 'lucide-react';
+
+export default function Dashboard({ user }) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [leaderTab, setLeaderTab] = useState('exec');
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    api('/api/dashboard')
+      .then(setData)
+      .finally(() => setLoading(false));
+  }, []);
+
+  if (loading) {
+    return <div className="text-sm text-slate-500 py-12">Loading dashboard…</div>;
+  }
+  if (!data) return null;
+
+  const statusCards = [
+    {
+      key: 'OPEN',
+      label: 'Open',
+      count: data.statusSummary.OPEN?.count || 0,
+      value: data.statusSummary.OPEN?.value || 0,
+      accent: 'border-l-amber-500',
+      badge: 'bg-amber-50 text-amber-600',
+      icon: Clock,
+    },
+    {
+      key: 'LONG TERM',
+      label: 'Long-Term',
+      count: data.statusSummary['LONG TERM']?.count || 0,
+      value: data.statusSummary['LONG TERM']?.value || 0,
+      accent: 'border-l-indigo-500',
+      badge: 'bg-indigo-50 text-indigo-600',
+      icon: Hourglass,
+    },
+    {
+      key: 'SUCCESS',
+      label: 'Success',
+      count: data.statusSummary.SUCCESS?.count || 0,
+      value: data.statusSummary.SUCCESS?.value || 0,
+      accent: 'border-l-emerald-500',
+      badge: 'bg-emerald-50 text-emerald-600',
+      icon: CheckCircle2,
+    },
+    {
+      key: 'LOST',
+      label: 'Lost',
+      count: data.statusSummary.LOST?.count || 0,
+      value: data.statusSummary.LOST?.value || 0,
+      accent: 'border-l-rose-500',
+      badge: 'bg-rose-50 text-rose-600',
+      icon: XCircle,
+    },
+    {
+      key: 'DROPPED',
+      label: 'Dropped',
+      count: data.statusSummary.DROPPED?.count || 0,
+      value: data.statusSummary.DROPPED?.value || 0,
+      accent: 'border-l-slate-400',
+      badge: 'bg-slate-100 text-slate-600',
+      icon: MinusCircle,
+    },
+  ];
+
+  const isManager = ['Area Sales Manager', 'Store Manager', 'Super Admin'].includes(user?.role);
+  const canDownloadReviewReport = ['Super Admin', 'Area Sales Manager'].includes(user?.role);
+
+  async function downloadReviewReport() {
+    const res = await fetch('/api/reports/manager-reviews', {
+      headers: { 'x-session-token': getToken() },
+    });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `manager-review-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const drillDown = (aging, status, reviewStatus, reviewScope) => {
+    const params = new URLSearchParams();
+    if (aging) params.set('aging', aging);
+    if (status) params.set('status', status);
+    if (reviewStatus) params.set('review_status', reviewStatus);
+    if (reviewScope) params.set('review_scope', reviewScope);
+    navigate(`/leads?${params.toString()}`);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <div className="text-[11px] font-semibold tracking-[0.18em] text-[#C40030] uppercase">
+          Overview
+        </div>
+        <h1 className="mt-1 font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
+          Welcome back, {user?.name}.
+        </h1>
+        <p className="mt-1 text-sm text-slate-500">
+          Here&apos;s what&apos;s happening across your pipeline today.
+        </p>
+      </div>
+
+      {/* Top 5 Status Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+        {statusCards.map((card) => {
+          const Icon = card.icon;
+          return (
+            <button
+              key={card.key}
+              onClick={() => drillDown('', card.key)}
+              className={`text-left bg-white rounded-xl border border-slate-200 border-l-4 ${card.accent} p-5 hover:shadow-sm transition-shadow`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  {card.label}
+                </span>
+                <span className={`p-1.5 rounded-lg ${card.badge}`}>
+                  <Icon className="w-4 h-4" />
+                </span>
+              </div>
+              <div className="mt-3 flex items-baseline justify-between">
+                <span className="font-display text-3xl font-extrabold text-slate-900">
+                  {card.count}
+                </span>
+                <span className="text-sm font-semibold text-slate-500">
+                  {formatLakh(card.value)}
+                </span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Second KPI Row */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <button
+          onClick={() => navigate('/leads?filter=today_leads')}
+          className="text-left bg-white rounded-xl border border-slate-200 p-5 flex items-center justify-between hover:border-slate-300 hover:shadow-sm transition-all"
+        >
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Today&apos;s Leads
+            </div>
+            <div className="mt-2 font-display text-2xl font-extrabold text-slate-900">
+              {data.todaysLeads}
+            </div>
+          </div>
+          <div className="p-2.5 rounded-xl bg-slate-100 text-slate-600">
+            <Flame className="w-5 h-5" />
+          </div>
+        </button>
+
+        <button
+          onClick={() => navigate('/leads?filter=today_followups')}
+          className="text-left bg-white rounded-xl border border-slate-200 p-5 flex items-center justify-between hover:border-blue-300 hover:shadow-sm transition-all"
+        >
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Today Follow-ups
+            </div>
+            <div className="mt-2 font-display text-2xl font-extrabold text-slate-900">
+              {data.todayFollowUps}
+            </div>
+          </div>
+          <div className="p-2.5 rounded-xl bg-blue-50 text-blue-600">
+            <Calendar className="w-5 h-5" />
+          </div>
+        </button>
+
+        <button
+          onClick={() => navigate('/leads?filter=overdue')}
+          className="text-left bg-rose-50/70 rounded-xl border border-rose-200 p-5 flex items-center justify-between hover:border-rose-300 hover:shadow-sm transition-all"
+        >
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wider text-rose-700">
+              Overdue
+            </div>
+            <div className="mt-2 font-display text-2xl font-extrabold text-rose-700">
+              {data.overdue}
+            </div>
+          </div>
+          <div className="p-2.5 rounded-xl bg-rose-100 text-rose-700">
+            <AlertTriangle className="w-5 h-5" />
+          </div>
+        </button>
+      </div>
+
+      {/* ASM / Super Admin Review Queue */}
+      {canDownloadReviewReport && data.asmReviewSummary && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="text-xs font-bold tracking-wider uppercase text-[#C40030]">
+              ASM / Super Admin Review Queue
+            </div>
+            <button
+              onClick={downloadReviewReport}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download Review Report (CSV)</span>
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <button
+              onClick={() => drillDown('', 'OPEN', 'pending', 'asm')}
+              className="text-left bg-white rounded-xl border border-slate-200 p-5 flex items-center justify-between hover:border-amber-300 hover:shadow-sm transition-all"
+            >
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Open Pending Review
+                </div>
+                <div className="mt-2 font-display text-2xl font-extrabold text-amber-600">
+                  {data.asmReviewSummary.pendingOpenReview}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-400">ASM / Admin review</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-amber-50 text-amber-600">
+                <ClipboardCheck className="w-5 h-5" />
+              </div>
+            </button>
+
+            <button
+              onClick={() => drillDown('', 'LOST', 'pending', 'asm')}
+              className="text-left bg-white rounded-xl border border-slate-200 p-5 flex items-center justify-between hover:border-rose-300 hover:shadow-sm transition-all"
+            >
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Lost Pending Review
+                </div>
+                <div className="mt-2 font-display text-2xl font-extrabold text-rose-600">
+                  {data.asmReviewSummary.pendingLostReview}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-400">ASM / Admin review</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-rose-50 text-rose-600">
+                <ClipboardCheck className="w-5 h-5" />
+              </div>
+            </button>
+
+            <button
+              onClick={() => drillDown('', 'DROPPED', 'pending', 'asm')}
+              className="text-left bg-white rounded-xl border border-slate-200 p-5 flex items-center justify-between hover:border-slate-300 hover:shadow-sm transition-all"
+            >
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Dropped Pending Review
+                </div>
+                <div className="mt-2 font-display text-2xl font-extrabold text-slate-700">
+                  {data.asmReviewSummary.pendingDroppedReview}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-400">ASM / Admin review</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-100 text-slate-600">
+                <ClipboardCheck className="w-5 h-5" />
+              </div>
+            </button>
+
+            <button
+              onClick={() => drillDown('', 'OPEN', 'Intervention Needed', 'asm')}
+              className="text-left bg-white rounded-xl border border-slate-200 p-5 flex items-center justify-between hover:border-amber-300 hover:shadow-sm transition-all"
+            >
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Open · Intervention Needed
+                </div>
+                <div className="mt-2 font-display text-2xl font-extrabold text-amber-600">
+                  {data.asmReviewSummary.interventionNeeded}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-400">Active ASM escalations</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-amber-50 text-amber-600">
+                <ShieldAlert className="w-5 h-5" />
+              </div>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Store Manager Review Queue */}
+      {isManager && data.smReviewSummary && (
+        <div className="space-y-3">
+          <div className="text-xs font-bold tracking-wider uppercase text-blue-700">
+            Store Manager Review Queue
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <button
+              onClick={() => drillDown('', 'OPEN', 'pending', 'sm')}
+              className="text-left bg-white rounded-xl border border-slate-200 p-5 flex items-center justify-between hover:border-blue-300 hover:shadow-sm transition-all"
+            >
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Open Pending SM Review
+                </div>
+                <div className="mt-2 font-display text-2xl font-extrabold text-blue-600">
+                  {data.smReviewSummary.pendingOpenReview}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-400">Click to review cases</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-blue-50 text-blue-600">
+                <ClipboardCheck className="w-5 h-5" />
+              </div>
+            </button>
+
+            <button
+              onClick={() => drillDown('', 'LOST', 'pending', 'sm')}
+              className="text-left bg-white rounded-xl border border-slate-200 p-5 flex items-center justify-between hover:border-rose-300 hover:shadow-sm transition-all"
+            >
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Lost Pending SM Review
+                </div>
+                <div className="mt-2 font-display text-2xl font-extrabold text-rose-600">
+                  {data.smReviewSummary.pendingLostReview}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-400">Click to review cases</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-rose-50 text-rose-600">
+                <ClipboardCheck className="w-5 h-5" />
+              </div>
+            </button>
+
+            <button
+              onClick={() => drillDown('', 'DROPPED', 'pending', 'sm')}
+              className="text-left bg-white rounded-xl border border-slate-200 p-5 flex items-center justify-between hover:border-slate-300 hover:shadow-sm transition-all"
+            >
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Dropped Pending SM Review
+                </div>
+                <div className="mt-2 font-display text-2xl font-extrabold text-slate-700">
+                  {data.smReviewSummary.pendingDroppedReview}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-400">Click to review cases</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-100 text-slate-600">
+                <ClipboardCheck className="w-5 h-5" />
+              </div>
+            </button>
+
+            <button
+              onClick={() => drillDown('', 'OPEN', 'Intervention Needed', 'sm')}
+              className="text-left bg-white rounded-xl border border-slate-200 p-5 flex items-center justify-between hover:border-amber-300 hover:shadow-sm transition-all"
+            >
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Open · SM Intervention
+                </div>
+                <div className="mt-2 font-display text-2xl font-extrabold text-amber-600">
+                  {data.smReviewSummary.interventionNeeded}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-400">Store Manager escalations</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-amber-50 text-amber-600">
+                <ShieldAlert className="w-5 h-5" />
+              </div>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Lead Aging Matrix */}
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div className="px-6 py-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <div className="text-[11px] font-semibold tracking-[0.18em] text-[#C40030] uppercase">
+              Aging × Status
+            </div>
+            <h2 className="mt-0.5 font-display text-lg font-bold text-slate-900">
+              Lead Aging Matrix
+            </h2>
+          </div>
+          <span className="text-xs text-slate-400">Click any cell to drill down</span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="bg-slate-50/80 border-b border-slate-200 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <th className="text-left px-6 py-3">Aging</th>
+                <th className="text-center px-4 py-3 text-amber-700">OPEN</th>
+                <th className="text-center px-4 py-3 text-indigo-700">LONG TERM</th>
+                <th className="text-center px-4 py-3 text-emerald-700">SUCCESS</th>
+                <th className="text-center px-4 py-3 text-rose-700">LOST</th>
+                <th className="text-center px-4 py-3 text-slate-600">DROPPED</th>
+                <th className="text-right px-6 py-3">Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {data.matrix.map((row) => (
+                <tr key={row.bucket} className="hover:bg-slate-50/70">
+                  <td className="px-6 py-3.5 font-medium text-slate-800">{row.bucket} days</td>
+                  {['OPEN', 'LONG TERM', 'SUCCESS', 'LOST', 'DROPPED'].map((st) => (
+                    <td key={st} className="px-4 py-3.5 text-center">
+                      <button
+                        onClick={() => row[st] > 0 && drillDown(row.bucket, st)}
+                        disabled={row[st] === 0}
+                        className={`inline-flex items-center justify-center min-w-[2.25rem] px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                          row[st] > 0
+                            ? 'bg-slate-100 hover:bg-[#FFF1F3] hover:text-[#C40030] text-slate-800 cursor-pointer'
+                            : 'text-slate-300 cursor-default'
+                        }`}
+                      >
+                        {row[st]}
+                      </button>
+                    </td>
+                  ))}
+                  <td className="px-6 py-3.5 text-right font-semibold text-slate-900">
+                    <button
+                      onClick={() => row.total > 0 && drillDown(row.bucket, '')}
+                      disabled={row.total === 0}
+                      className={row.total > 0 ? 'hover:text-[#C40030]' : 'text-slate-300'}
+                    >
+                      {row.total}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              <tr className="bg-slate-50 font-bold text-slate-900 border-t border-slate-200">
+                <td className="px-6 py-3.5">Grand Total</td>
+                <td className="px-4 py-3.5 text-center">{data.statusSummary.OPEN?.count || 0}</td>
+                <td className="px-4 py-3.5 text-center">
+                  {data.statusSummary['LONG TERM']?.count || 0}
+                </td>
+                <td className="px-4 py-3.5 text-center">
+                  {data.statusSummary.SUCCESS?.count || 0}
+                </td>
+                <td className="px-4 py-3.5 text-center">{data.statusSummary.LOST?.count || 0}</td>
+                <td className="px-4 py-3.5 text-center">
+                  {data.statusSummary.DROPPED?.count || 0}
+                </td>
+                <td className="px-6 py-3.5 text-right">{data.grandTotal}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Store & Executive Performance Leaderboard */}
+      {isManager && (
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+          <div className="px-6 py-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <div className="text-[11px] font-semibold tracking-[0.18em] text-[#C40030] uppercase">
+                Performance
+              </div>
+              <h2 className="mt-0.5 font-display text-lg font-bold text-slate-900">
+                Store &amp; Executive Leaderboard
+              </h2>
+            </div>
+
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1 self-start">
+              <button
+                onClick={() => setLeaderTab('exec')}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                  leaderTab === 'exec'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                By Executive
+              </button>
+              <button
+                onClick={() => setLeaderTab('store')}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                  leaderTab === 'store'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                By Store
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-slate-50/80 border-b border-slate-200 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="text-left px-6 py-3">
+                    {leaderTab === 'exec' ? 'Sales Executive' : 'Store'}
+                  </th>
+                  {leaderTab === 'exec' && <th className="text-left px-4 py-3">Store</th>}
+                  <th className="text-center px-4 py-3">Total</th>
+                  <th className="text-center px-4 py-3 text-amber-700">Open</th>
+                  <th className="text-center px-4 py-3 text-emerald-700">Won</th>
+                  <th className="text-center px-4 py-3">Conv %</th>
+                  <th className="text-right px-6 py-3">Won Value</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {(leaderTab === 'exec' ? data.execLeaderboard : data.storeLeaderboard)?.map(
+                  (row, idx) => (
+                    <tr key={row.id} className="hover:bg-slate-50/70">
+                      <td className="px-6 py-3.5 font-semibold text-slate-900">
+                        <span className="inline-block w-5 text-xs font-mono text-slate-400">
+                          #{idx + 1}
+                        </span>
+                        {row.name}
+                      </td>
+                      {leaderTab === 'exec' && (
+                        <td className="px-4 py-3.5 text-slate-600">{row.store}</td>
+                      )}
+                      <td className="px-4 py-3.5 text-center text-slate-700">{row.total}</td>
+                      <td className="px-4 py-3.5 text-center text-amber-700 font-semibold">
+                        {row.open}
+                      </td>
+                      <td className="px-4 py-3.5 text-center text-emerald-700 font-semibold">
+                        {row.won}
+                      </td>
+                      <td className="px-4 py-3.5 text-center">
+                        <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
+                          {row.conversion}%
+                        </span>
+                      </td>
+                      <td className="px-6 py-3.5 text-right font-bold text-slate-900">
+                        {formatLakh(row.wonValue)}
+                      </td>
+                    </tr>
+                  )
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

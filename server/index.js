@@ -1,0 +1,1337 @@
+const fs = require('fs');
+const path = require('path');
+const dotenv = require('dotenv');
+const localEnv = path.join(__dirname, '..', '.env.local');
+if (fs.existsSync(localEnv)) dotenv.config({ path: localEnv });
+dotenv.config();
+const express = require('express');
+const cors = require('cors');
+const zlib = require('zlib');
+const { db, initDb, genId, hashPassword, verifyPassword, isTurso } = require('./db');
+
+const app = express();
+const PORT = process.env.PORT || 5000;
+
+app.use(cors());
+app.use(express.json({ limit: '5mb' }));
+
+// Simple in-memory session store
+const sessions = new Map();
+
+// Async route wrapper so Express 4 catches rejected promises cleanly
+const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+async function getAuthUser(req) {
+  const token = req.headers['x-session-token'];
+  if (!token || !sessions.has(token)) return null;
+  const userId = sessions.get(token);
+  const user = await db.get(
+    `SELECT u.id, u.name, u.email, u.mobile, u.role, u.store_id, u.active, u.created_at,
+            s.name as store_name, s.code as store_code
+     FROM users u LEFT JOIN stores s ON u.store_id = s.id
+     WHERE u.id = ? AND u.active = 1`,
+    userId
+  );
+  return user || null;
+}
+
+const requireAuth = asyncHandler(async (req, res, next) => {
+  const user = await getAuthUser(req);
+  if (!user) return res.status(401).json({ detail: 'Not authenticated' });
+  req.user = user;
+  next();
+});
+
+function requireSuperAdmin(req, res, next) {
+  if (!req.user || req.user.role !== 'Super Admin') {
+    return res.status(403).json({ detail: 'Super Admin access required.' });
+  }
+  next();
+}
+
+function getAgingBucket(createdAt) {
+  const days = Math.floor((Date.now() - new Date(createdAt).getTime()) / 86400000);
+  if (days <= 30) return '0-30';
+  if (days <= 60) return '31-60';
+  if (days <= 90) return '61-90';
+  if (days <= 180) return '91-180';
+  return '180+';
+}
+
+function isSameLocalDay(dateStr) {
+  if (!dateStr) return false;
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return false;
+  const now = new Date();
+  return (
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  );
+}
+
+function isOverdue(reminderDate, status) {
+  if (!reminderDate || status !== 'OPEN') return false;
+  const d = new Date(reminderDate);
+  return !isNaN(d.getTime()) && d.getTime() < Date.now();
+}
+
+function scopeLeadsForUser(leads, user) {
+  if (user.role === 'Super Admin' || user.role === 'Area Sales Manager') {
+    return leads;
+  }
+  if (user.role === 'Store Manager' || user.role === 'Sales Executive') {
+    return user.store_id ? leads.filter((l) => l.store_id === user.store_id) : [];
+  }
+  return [];
+}
+
+async function sendWhatsAppGroupMessage(groupId, message) {
+  if (!groupId) return { sent: false, reason: 'No WhatsApp Group ID on store' };
+  const row = await db.get("SELECT value FROM settings WHERE key = 'whatsapp_api'");
+  if (!row) return { sent: false, reason: 'WhatsApp API not configured' };
+
+  const cfg = JSON.parse(row.value);
+  if (!cfg.enabled) return { sent: false, reason: 'WhatsApp API is disabled in Settings' };
+  if (!cfg.api_url || !cfg.instance_id || !cfg.access_token) {
+    return { sent: false, reason: 'Missing API URL, Instance ID, or Access Token' };
+  }
+
+  const payload = {
+    group_id: groupId,
+    type: 'text',
+    message,
+    instance_id: cfg.instance_id,
+    access_token: cfg.access_token,
+  };
+
+  const qs = new URLSearchParams(payload).toString();
+  const sep = cfg.api_url.includes('?') ? '&' : '?';
+
+  let res = await fetch(`${cfg.api_url}${sep}${qs}`, { method: 'GET' });
+  let text = await res.text();
+
+  if (!res.ok || !text || text.trim() === '[]') {
+    const postRes = await fetch(cfg.api_url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const postText = await postRes.text();
+    if (postRes.ok && postText && postText.trim() !== '[]') {
+      res = postRes;
+      text = postText;
+    }
+  }
+
+  if (!res.ok) {
+    throw new Error(`WhatsApp API error (${res.status}): ${text}`);
+  }
+
+  let parsed = null;
+  try {
+    parsed = JSON.parse(text);
+  } catch {}
+
+  if (!text || text.trim() === '[]' || (parsed && parsed.status === 'error')) {
+    return {
+      sent: false,
+      reason: `Gateway rejected or returned empty (${text || 'empty'}). Check that Instance ID "${cfg.instance_id}" is connected/online in CloudWA and the Group ID is valid.`,
+    };
+  }
+
+  return { sent: true, response: text };
+}
+
+const MOTIVATION_QUOTES = [
+  '🔥 Create business with speed and action!',
+  '⚡ Fast follow-up wins the deal—call now!',
+  '🚀 Every enquiry is a future happy customer!',
+  '🎯 Strike while the iron is hot—connect today!',
+  '💪 Great service turns walk-ins into lifelong buyers!',
+  '🏆 Speed + clarity = closed deals. Let’s go!',
+  '✨ One quick call can turn interest into an order!',
+  '🔔 Be the first to respond and lead the sale!',
+  '📈 Consistency builds champions—own this lead!',
+  '🤝 Listen well, solve fast, and close with confidence!',
+  '⏱️ Minutes matter—reach out before the moment cools!',
+  '💡 Show the value, win the trust, close the sale!',
+  '🌟 Today’s follow-up is tomorrow’s revenue!',
+  '🔥 Energy and urgency create unstoppable results!',
+  '🎉 Turn this enquiry into a 5-star LG Best Shop experience!',
+];
+
+// --- HEALTH ---
+app.get('/api/health', asyncHandler(async (req, res) => {
+  await db.get('SELECT 1 as ok');
+  res.json({ ok: true, mode: isTurso ? 'turso' : 'local-sqlite' });
+}));
+
+// --- AUTH ROUTES ---
+app.post('/api/auth/login', asyncHandler(async (req, res) => {
+  const { email, password } = req.body || {};
+  if (!email || !password) {
+    return res.status(400).json({ detail: 'Email and password are required.' });
+  }
+  const user = await db.get('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', String(email).trim());
+
+  if (!user || !verifyPassword(password, user.password_hash)) {
+    return res.status(401).json({ detail: 'Invalid email or password.' });
+  }
+  if (!user.active) {
+    return res.status(403).json({ detail: 'Your account is deactivated. Contact a Super Admin.' });
+  }
+
+  const token = genId('sess');
+  sessions.set(token, user.id);
+  const fullUser = await db.get(
+    `SELECT u.id, u.name, u.email, u.mobile, u.role, u.store_id, u.active, u.created_at,
+            s.name as store_name, s.code as store_code
+     FROM users u LEFT JOIN stores s ON u.store_id = s.id
+     WHERE u.id = ?`,
+    user.id
+  );
+  res.json({ token, user: fullUser });
+}));
+
+app.get('/api/auth/me', requireAuth, (req, res) => {
+  res.json(req.user);
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  const token = req.headers['x-session-token'];
+  if (token) sessions.delete(token);
+  res.json({ ok: true });
+});
+
+// --- DASHBOARD ---
+app.get('/api/dashboard', requireAuth, asyncHandler(async (req, res) => {
+  const allLeads = await db.all('SELECT * FROM leads WHERE COALESCE(is_deleted, 0) = 0');
+  const leads = scopeLeadsForUser(allLeads, req.user);
+
+  const statuses = ['OPEN', 'LONG TERM', 'SUCCESS', 'LOST', 'DROPPED'];
+  const statusSummary = {};
+  for (const st of statuses) {
+    const matching = leads.filter((l) => l.status === st);
+    statusSummary[st] = {
+      count: matching.length,
+      value: matching.reduce((sum, l) => sum + (Number(l.approx_value) || 0), 0),
+    };
+  }
+
+  const todaysLeads = leads.filter((l) => isSameLocalDay(l.created_at)).length;
+  const todayFollowUps = leads.filter((l) => l.status === 'OPEN' && isSameLocalDay(l.reminder_date)).length;
+  const overdue = leads.filter((l) => isOverdue(l.reminder_date, l.status)).length;
+
+  const buildReviewSummary = (statusField) => ({
+    pendingOpenReview: leads.filter((l) => l.status === 'OPEN' && !(l[statusField] || '')).length,
+    pendingLostReview: leads.filter((l) => l.status === 'LOST' && !(l[statusField] || '')).length,
+    pendingDroppedReview: leads.filter((l) => l.status === 'DROPPED' && !(l[statusField] || '')).length,
+    interventionNeeded: leads.filter(
+      (l) => l.status === 'OPEN' && l[statusField] === 'Intervention Needed'
+    ).length,
+  });
+
+  const smReviewSummary = buildReviewSummary('sm_review_status');
+  const asmReviewSummary = buildReviewSummary('review_status');
+
+  const storesRows = await db.all('SELECT id, name FROM stores');
+  const usersRows = await db.all('SELECT id, name, store_id FROM users');
+  const storesMap = new Map(storesRows.map((s) => [s.id, s.name]));
+  const usersMap = new Map(usersRows.map((u) => [u.id, u]));
+
+  const storeStats = new Map();
+  const execStats = new Map();
+
+  for (const l of leads) {
+    const sName = storesMap.get(l.store_id) || 'Unknown Store';
+    if (!storeStats.has(l.store_id)) {
+      storeStats.set(l.store_id, { id: l.store_id, name: sName, total: 0, open: 0, won: 0, wonValue: 0 });
+    }
+    const st = storeStats.get(l.store_id);
+    st.total++;
+    if (l.status === 'OPEN') st.open++;
+    if (l.status === 'SUCCESS') {
+      st.won++;
+      st.wonValue += Number(l.approx_value) || 0;
+    }
+
+    const execKey = l.assigned_to || `unassigned_${l.store_id}`;
+    const execUser = l.assigned_to ? usersMap.get(l.assigned_to) : null;
+    if (!execStats.has(execKey)) {
+      execStats.set(execKey, {
+        id: execKey,
+        name: execUser ? execUser.name : 'Unassigned',
+        store: sName,
+        total: 0,
+        open: 0,
+        won: 0,
+        wonValue: 0,
+      });
+    }
+    const ex = execStats.get(execKey);
+    ex.total++;
+    if (l.status === 'OPEN') ex.open++;
+    if (l.status === 'SUCCESS') {
+      ex.won++;
+      ex.wonValue += Number(l.approx_value) || 0;
+    }
+  }
+
+  const sortLeaderboard = (arr) =>
+    arr
+      .map((r) => ({ ...r, conversion: r.total > 0 ? Math.round((r.won / r.total) * 100) : 0 }))
+      .sort((a, b) => b.wonValue - a.wonValue || b.won - a.won || b.total - a.total);
+
+  const storeLeaderboard = sortLeaderboard(Array.from(storeStats.values()));
+  const execLeaderboard = sortLeaderboard(Array.from(execStats.values()));
+
+  const buckets = ['0-30', '31-60', '61-90', '91-180', '180+'];
+  const matrix = buckets.map((bucket) => {
+    const row = { bucket, OPEN: 0, 'LONG TERM': 0, SUCCESS: 0, LOST: 0, DROPPED: 0, total: 0 };
+    for (const l of leads) {
+      if (getAgingBucket(l.created_at) === bucket) {
+        if (row[l.status] !== undefined) row[l.status]++;
+        row.total++;
+      }
+    }
+    return row;
+  });
+
+  res.json({
+    statusSummary,
+    todaysLeads,
+    todayFollowUps,
+    overdue,
+    smReviewSummary,
+    asmReviewSummary,
+    storeLeaderboard,
+    execLeaderboard,
+    matrix,
+    grandTotal: leads.length,
+  });
+}));
+
+// --- LEADS ---
+app.get('/api/leads/check-duplicate', requireAuth, asyncHandler(async (req, res) => {
+  const digits = String(req.query.mobile || '').replace(/\D/g, '');
+  if (digits.length < 7) return res.json([]);
+  const tail = digits.length >= 10 ? digits.slice(-10) : digits;
+  const rows = await db.all(
+    `SELECT l.id, l.customer_name, l.customer_mobile, l.product, l.status, s.name as store_name
+     FROM leads l
+     LEFT JOIN stores s ON l.store_id = s.id
+     WHERE COALESCE(l.is_deleted, 0) = 0
+       AND l.status IN ('OPEN', 'LONG TERM')
+     ORDER BY l.created_at DESC`
+  );
+  const matches = rows
+    .filter((r) => {
+      const rDigits = String(r.customer_mobile || '').replace(/\D/g, '');
+      return rDigits.endsWith(tail) || (digits.length >= 7 && rDigits === digits);
+    })
+    .slice(0, 5);
+  res.json(matches);
+}));
+
+app.get('/api/leads', requireAuth, asyncHandler(async (req, res) => {
+  const { search = '', status = '', store_id = '', aging = '', review_status = '', review_scope = '', filter = '', sort = 'newest' } = req.query;
+  const orderDir = sort === 'oldest' ? 'ASC' : 'DESC';
+  const rawLeads = await db.all(
+    `SELECT l.*, s.name as store_name, s.code as store_code, u.name as owner_name
+     FROM leads l
+     LEFT JOIN stores s ON l.store_id = s.id
+     LEFT JOIN users u ON l.assigned_to = u.id
+     WHERE COALESCE(l.is_deleted, 0) = 0
+     ORDER BY l.created_at ${orderDir}`
+  );
+
+  let leads = scopeLeadsForUser(rawLeads, req.user);
+
+  if (search) {
+    const q = search.toLowerCase();
+    leads = leads.filter(
+      (l) =>
+        (l.customer_name || '').toLowerCase().includes(q) ||
+        (l.customer_mobile || '').toLowerCase().includes(q) ||
+        (l.product || '').toLowerCase().includes(q)
+    );
+  }
+  if (status) {
+    leads = leads.filter((l) => l.status === status);
+  }
+  if (store_id) {
+    leads = leads.filter((l) => l.store_id === store_id);
+  }
+  if (aging) {
+    leads = leads.filter((l) => getAgingBucket(l.created_at) === aging);
+  }
+  const scopeField =
+    review_scope === 'sm' || (!review_scope && req.user.role === 'Store Manager')
+      ? 'sm_review_status'
+      : 'review_status';
+
+  if (review_status === 'pending') {
+    leads = leads.filter((l) => !(l[scopeField] || ''));
+  } else if (review_status) {
+    leads = leads.filter((l) => (l[scopeField] || '') === review_status);
+  }
+  if (filter === 'today_leads') {
+    leads = leads.filter((l) => isSameLocalDay(l.created_at));
+  } else if (filter === 'today_followups') {
+    leads = leads.filter((l) => l.status === 'OPEN' && isSameLocalDay(l.reminder_date));
+  } else if (filter === 'overdue') {
+    leads = leads.filter((l) => isOverdue(l.reminder_date, l.status));
+  }
+
+  res.json(leads);
+}));
+
+app.post('/api/leads', requireAuth, asyncHandler(async (req, res) => {
+  const {
+    customer_name = '',
+    customer_mobile,
+    product,
+    source = 'Walk-in',
+    status = 'OPEN',
+    store_id,
+    assigned_to = '',
+    approx_value = null,
+    reminder_date = '',
+    remarks = '',
+    loss_reason = '',
+  } = req.body || {};
+
+  const targetStoreId =
+    req.user.role === 'Sales Executive' && req.user.store_id ? req.user.store_id : store_id;
+
+  if (!customer_mobile || !product || !targetStoreId) {
+    return res.status(400).json({ detail: 'Mobile, product, and store are required.' });
+  }
+
+  const id = genId('lead');
+  const now = new Date().toISOString();
+  await db.run(
+    `INSERT INTO leads (
+      id, customer_name, customer_mobile, product, source, status,
+      store_id, assigned_to, approx_value, reminder_date, remarks, loss_reason, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id,
+    customer_name.trim(),
+    customer_mobile.trim(),
+    product,
+    source,
+    status,
+    targetStoreId,
+    assigned_to || '',
+    approx_value !== '' && approx_value !== null ? Number(approx_value) : null,
+    reminder_date || '',
+    remarks.trim(),
+    ['LOST', 'DROPPED'].includes(status) ? String(loss_reason || '').trim() : '',
+    now,
+    now
+  );
+
+  const created = await db.get('SELECT * FROM leads WHERE id = ?', id);
+  const store = await db.get('SELECT name, whatsapp_group_id FROM stores WHERE id = ?', targetStoreId);
+
+  let whatsapp_status = { sent: false };
+  if (store?.whatsapp_group_id) {
+    const timestamp = new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' });
+    const quote = MOTIVATION_QUOTES[Math.floor(Math.random() * MOTIVATION_QUOTES.length)];
+    const msg = [
+      '🌟 FRESH BUSINESS LEAD ALERT 🌟',
+      `📌 Lead Source ${(created.source || 'Walk-in').toUpperCase()}`,
+      '━━━━━━━━━━━━━━━',
+      `👤 ${(created.customer_name || 'Walk-in Customer').toUpperCase()} | 📞 ${created.customer_mobile}`,
+      `📺 ${(created.product || '').toUpperCase()}`,
+      created.remarks ? `📝 ${created.remarks.toUpperCase()}` : null,
+      '━━━━━━━━━━━━━━━',
+      `${quote} | 🕒 ${timestamp}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    try {
+      whatsapp_status = await sendWhatsAppGroupMessage(store.whatsapp_group_id, msg);
+    } catch (err) {
+      console.error('WhatsApp trigger failed:', err.message);
+      whatsapp_status = { sent: false, error: err.message };
+    }
+  }
+
+  res.status(201).json({ ...created, whatsapp_status });
+}));
+
+app.get('/api/leads/:id', requireAuth, asyncHandler(async (req, res) => {
+  const lead = await db.get(
+    `SELECT l.*, s.name as store_name, s.code as store_code, u.name as owner_name
+     FROM leads l
+     LEFT JOIN stores s ON l.store_id = s.id
+     LEFT JOIN users u ON l.assigned_to = u.id
+     WHERE l.id = ?`,
+    req.params.id
+  );
+  if (!lead) return res.status(404).json({ detail: 'Lead not found' });
+
+  const notes = await db.all('SELECT * FROM lead_notes WHERE lead_id = ? ORDER BY created_at DESC', lead.id);
+  res.json({ ...lead, notes });
+}));
+
+app.patch('/api/leads/:id', requireAuth, asyncHandler(async (req, res) => {
+  const existing = await db.get('SELECT * FROM leads WHERE id = ?', req.params.id);
+  if (!existing) return res.status(404).json({ detail: 'Lead not found' });
+
+  const fields = req.body || {};
+  if (
+    !['Area Sales Manager', 'Super Admin'].includes(req.user.role) &&
+    fields.store_id !== undefined &&
+    fields.store_id !== existing.store_id
+  ) {
+    return res.status(403).json({ detail: 'Only Area Sales Managers or Super Admins can reassign stores.' });
+  }
+  const nextStoreId = fields.store_id !== undefined ? fields.store_id : existing.store_id;
+  let nextAssigned = fields.assigned_to !== undefined ? fields.assigned_to : existing.assigned_to;
+  if (fields.store_id !== undefined && fields.store_id !== existing.store_id && fields.assigned_to === undefined) {
+    nextAssigned = '';
+  }
+
+  const nextStatus = fields.status !== undefined ? fields.status : existing.status;
+  let nextLossReason = existing.loss_reason || '';
+  if (fields.status !== undefined) {
+    if (['LOST', 'DROPPED'].includes(fields.status)) {
+      nextLossReason = fields.loss_reason !== undefined ? String(fields.loss_reason).trim() : nextLossReason;
+    } else {
+      nextLossReason = '';
+    }
+  } else if (fields.loss_reason !== undefined) {
+    nextLossReason = String(fields.loss_reason).trim();
+  }
+
+  const now = new Date().toISOString();
+  await db.run(
+    `UPDATE leads SET
+      customer_name = ?,
+      customer_mobile = ?,
+      product = ?,
+      source = ?,
+      status = ?,
+      store_id = ?,
+      assigned_to = ?,
+      approx_value = ?,
+      reminder_date = ?,
+      remarks = ?,
+      loss_reason = ?,
+      updated_at = ?
+     WHERE id = ?`,
+    fields.customer_name !== undefined ? fields.customer_name : existing.customer_name,
+    fields.customer_mobile !== undefined ? fields.customer_mobile : existing.customer_mobile,
+    fields.product !== undefined ? fields.product : existing.product,
+    fields.source !== undefined ? fields.source : existing.source,
+    nextStatus,
+    nextStoreId,
+    nextAssigned,
+    fields.approx_value !== undefined
+      ? fields.approx_value === '' || fields.approx_value === null
+        ? null
+        : Number(fields.approx_value)
+      : existing.approx_value,
+    fields.reminder_date !== undefined ? fields.reminder_date : existing.reminder_date,
+    fields.remarks !== undefined ? fields.remarks : existing.remarks,
+    nextLossReason,
+    now,
+    existing.id
+  );
+
+  if (
+    fields.status !== undefined &&
+    ['LOST', 'DROPPED'].includes(fields.status) &&
+    nextLossReason
+  ) {
+    await db.run(
+      'INSERT INTO lead_notes (id, lead_id, author_name, author_email, content, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      genId('note'),
+      existing.id,
+      req.user.name,
+      req.user.email,
+      `[${fields.status} Reason] ${nextLossReason}`,
+      now
+    );
+  }
+
+  const updated = await db.get(
+    `SELECT l.*, s.name as store_name, s.code as store_code, u.name as owner_name
+     FROM leads l
+     LEFT JOIN stores s ON l.store_id = s.id
+     LEFT JOIN users u ON l.assigned_to = u.id
+     WHERE l.id = ?`,
+    existing.id
+  );
+  const notes = await db.all('SELECT * FROM lead_notes WHERE lead_id = ? ORDER BY created_at DESC', existing.id);
+
+  res.json({ ...updated, notes });
+}));
+
+app.delete('/api/leads/:id', requireAuth, asyncHandler(async (req, res) => {
+  if (req.user.role !== 'Super Admin') {
+    return res.status(403).json({ detail: 'Only Super Admins can delete leads.' });
+  }
+  const existing = await db.get('SELECT * FROM leads WHERE id = ?', req.params.id);
+  if (!existing) return res.status(404).json({ detail: 'Lead not found' });
+
+  const { reason } = req.body || {};
+  if (!reason || !String(reason).trim()) {
+    return res.status(400).json({ detail: 'A deletion reason is required.' });
+  }
+  const cleanReason = String(reason).trim();
+  const now = new Date().toISOString();
+
+  await db.run(
+    `UPDATE leads SET is_deleted = 1, deleted_at = ?, deleted_by = ?, delete_reason = ?, updated_at = ? WHERE id = ?`,
+    now,
+    req.user.name,
+    cleanReason,
+    now,
+    existing.id
+  );
+
+  await db.run(
+    'INSERT INTO lead_notes (id, lead_id, author_name, author_email, content, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    genId('note'),
+    existing.id,
+    req.user.name,
+    req.user.email,
+    `[Deleted] Reason: ${cleanReason}`,
+    now
+  );
+
+  await db.run(
+    `INSERT INTO audit_logs (id, entity_type, entity_id, action, actor_name, actor_email, reason, details, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    genId('aud'),
+    'lead',
+    existing.id,
+    'DELETE_LEAD',
+    req.user.name,
+    req.user.email,
+    cleanReason,
+    JSON.stringify({
+      customer_name: existing.customer_name || 'Walk-in Customer',
+      customer_mobile: existing.customer_mobile,
+      product: existing.product,
+      approx_value: existing.approx_value,
+    }),
+    now
+  );
+
+  res.json({ ok: true });
+}));
+
+app.get('/api/deleted-leads', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
+  const leads = await db.all(
+    `SELECT l.*, s.name as store_name, s.code as store_code, u.name as owner_name
+     FROM leads l
+     LEFT JOIN stores s ON l.store_id = s.id
+     LEFT JOIN users u ON l.assigned_to = u.id
+     WHERE COALESCE(l.is_deleted, 0) = 1
+     ORDER BY l.deleted_at DESC`
+  );
+
+  const auditLogs = await db.all('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 200');
+  res.json({ leads, auditLogs });
+}));
+
+app.post('/api/deleted-leads/:id/restore', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
+  const existing = await db.get('SELECT * FROM leads WHERE id = ?', req.params.id);
+  if (!existing) return res.status(404).json({ detail: 'Lead not found' });
+
+  const now = new Date().toISOString();
+  await db.run(
+    `UPDATE leads SET is_deleted = 0, deleted_at = '', deleted_by = '', delete_reason = '', updated_at = ? WHERE id = ?`,
+    now,
+    existing.id
+  );
+
+  await db.run(
+    'INSERT INTO lead_notes (id, lead_id, author_name, author_email, content, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    genId('note'),
+    existing.id,
+    req.user.name,
+    req.user.email,
+    '[Restored] Lead restored from Deleted Leads.',
+    now
+  );
+
+  await db.run(
+    `INSERT INTO audit_logs (id, entity_type, entity_id, action, actor_name, actor_email, reason, details, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    genId('aud'),
+    'lead',
+    existing.id,
+    'RESTORE_LEAD',
+    req.user.name,
+    req.user.email,
+    'Restored by Super Admin',
+    JSON.stringify({
+      customer_name: existing.customer_name || 'Walk-in Customer',
+      customer_mobile: existing.customer_mobile,
+      product: existing.product,
+    }),
+    now
+  );
+
+  res.json({ ok: true });
+}));
+
+app.post('/api/leads/:id/notes', requireAuth, asyncHandler(async (req, res) => {
+  const { content } = req.body || {};
+  if (!content || !content.trim()) {
+    return res.status(400).json({ detail: 'Note content is required.' });
+  }
+  const lead = await db.get('SELECT id FROM leads WHERE id = ?', req.params.id);
+  if (!lead) return res.status(404).json({ detail: 'Lead not found' });
+
+  const id = genId('note');
+  const now = new Date().toISOString();
+  await db.run(
+    'INSERT INTO lead_notes (id, lead_id, author_name, author_email, content, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    id,
+    lead.id,
+    req.user.name,
+    req.user.email,
+    content.trim(),
+    now
+  );
+  await db.run('UPDATE leads SET updated_at = ? WHERE id = ?', now, lead.id);
+
+  const note = await db.get('SELECT * FROM lead_notes WHERE id = ?', id);
+  res.status(201).json(note);
+}));
+
+app.get('/api/reports/manager-reviews', requireAuth, asyncHandler(async (req, res) => {
+  if (!['Super Admin', 'Area Sales Manager'].includes(req.user.role)) {
+    return res.status(403).json({ detail: 'Only Super Admins and Area Sales Managers can download this report.' });
+  }
+
+  const rows = await db.all(
+    `SELECT l.id, l.created_at, l.customer_name, l.customer_mobile, l.product,
+            s.name as store_name, u.name as owner_name, l.status, l.loss_reason, l.approx_value,
+            l.sm_review_status, l.sm_review_remarks, l.sm_reviewed_by, l.sm_reviewed_at,
+            l.review_status, l.review_remarks, l.reviewed_by, l.reviewed_at
+     FROM leads l
+     LEFT JOIN stores s ON l.store_id = s.id
+     LEFT JOIN users u ON l.assigned_to = u.id
+     WHERE COALESCE(l.is_deleted, 0) = 0
+       AND (
+         COALESCE(l.sm_review_status, '') != '' OR COALESCE(l.sm_review_remarks, '') != '' OR
+         COALESCE(l.review_status, '') != '' OR COALESCE(l.review_remarks, '') != ''
+       )
+     ORDER BY COALESCE(NULLIF(l.reviewed_at, ''), l.sm_reviewed_at, l.created_at) DESC`
+  );
+
+  const headers = [
+    'Lead ID',
+    'Created Date',
+    'Customer Name',
+    'Mobile',
+    'Product',
+    'Store',
+    'Sales Executive',
+    'Lead Status',
+    'Loss / Drop Reason',
+    'Approx Value',
+    'SM Review Status',
+    'SM Remarks',
+    'SM Reviewed By',
+    'SM Reviewed Date',
+    'ASM / Admin Review Status',
+    'ASM / Admin Remarks',
+    'ASM / Admin Reviewed By',
+    'ASM / Admin Reviewed Date',
+  ];
+
+  const fmtDate = (iso) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    return isNaN(d.getTime())
+      ? ''
+      : d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+  };
+
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+
+  const csvLines = [headers.join(',')].concat(
+    rows.map((r) =>
+      [
+        r.id,
+        fmtDate(r.created_at),
+        r.customer_name || 'Walk-in Customer',
+        r.customer_mobile,
+        r.product,
+        r.store_name || '',
+        r.owner_name || 'Unassigned',
+        r.status,
+        r.loss_reason || '',
+        r.approx_value ?? '',
+        r.sm_review_status || '',
+        r.sm_review_remarks || '',
+        r.sm_reviewed_by || '',
+        fmtDate(r.sm_reviewed_at),
+        r.review_status || '',
+        r.review_remarks || '',
+        r.reviewed_by || '',
+        fmtDate(r.reviewed_at),
+      ]
+        .map(esc)
+        .join(',')
+    )
+  );
+
+  const stamp = new Date().toISOString().slice(0, 10);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="manager-review-report-${stamp}.csv"`);
+  res.send(csvLines.join('\n'));
+}));
+
+app.post('/api/leads/:id/follow-up', requireAuth, asyncHandler(async (req, res) => {
+  const existing = await db.get('SELECT * FROM leads WHERE id = ?', req.params.id);
+  if (!existing) return res.status(404).json({ detail: 'Lead not found' });
+
+  const now = new Date().toISOString();
+  await db.run(
+    'UPDATE leads SET last_followed_up_at = ?, last_followed_up_by = ?, updated_at = ? WHERE id = ?',
+    now,
+    req.user.name,
+    now,
+    existing.id
+  );
+
+  await db.run(
+    'INSERT INTO lead_notes (id, lead_id, author_name, author_email, content, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    genId('note'),
+    existing.id,
+    req.user.name,
+    req.user.email,
+    'Marked as followed up today.',
+    now
+  );
+
+  const updated = await db.get(
+    `SELECT l.*, s.name as store_name, s.code as store_code, u.name as owner_name
+     FROM leads l
+     LEFT JOIN stores s ON l.store_id = s.id
+     LEFT JOIN users u ON l.assigned_to = u.id
+     WHERE l.id = ?`,
+    existing.id
+  );
+  const notes = await db.all('SELECT * FROM lead_notes WHERE lead_id = ? ORDER BY created_at DESC', existing.id);
+
+  res.json({ ...updated, notes });
+}));
+
+app.post('/api/leads/:id/review', requireAuth, asyncHandler(async (req, res) => {
+  if (!['Area Sales Manager', 'Store Manager', 'Super Admin'].includes(req.user.role)) {
+    return res.status(403).json({ detail: 'Only Managers or Super Admins can review cases.' });
+  }
+  const existing = await db.get('SELECT * FROM leads WHERE id = ?', req.params.id);
+  if (!existing) return res.status(404).json({ detail: 'Lead not found' });
+  if (req.user.role === 'Store Manager' && existing.store_id !== req.user.store_id) {
+    return res.status(403).json({ detail: 'Store Managers can only review leads from their own store.' });
+  }
+
+  const { review_status = 'Reviewed', review_remarks = '' } = req.body || {};
+  if (!['Reviewed', 'Intervention Needed'].includes(review_status)) {
+    return res.status(400).json({ detail: 'Invalid review status.' });
+  }
+  const now = new Date().toISOString();
+  const isSM = req.user.role === 'Store Manager';
+
+  if (isSM) {
+    await db.run(
+      `UPDATE leads SET sm_review_status = ?, sm_review_remarks = ?, sm_reviewed_by = ?, sm_reviewed_at = ?, updated_at = ? WHERE id = ?`,
+      review_status,
+      review_remarks.trim(),
+      req.user.name,
+      now,
+      now,
+      existing.id
+    );
+  } else {
+    await db.run(
+      `UPDATE leads SET review_status = ?, review_remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ?`,
+      review_status,
+      review_remarks.trim(),
+      req.user.name,
+      now,
+      now,
+      existing.id
+    );
+  }
+
+  if (review_remarks.trim()) {
+    const prefix = isSM ? 'Store Manager Review' : 'ASM / Admin Review';
+    await db.run(
+      'INSERT INTO lead_notes (id, lead_id, author_name, author_email, content, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      genId('note'),
+      existing.id,
+      req.user.name,
+      req.user.email,
+      `[${prefix} · ${review_status}] ${review_remarks.trim()}`,
+      now
+    );
+  }
+
+  const updated = await db.get(
+    `SELECT l.*, s.name as store_name, s.code as store_code, u.name as owner_name
+     FROM leads l
+     LEFT JOIN stores s ON l.store_id = s.id
+     LEFT JOIN users u ON l.assigned_to = u.id
+     WHERE l.id = ?`,
+    existing.id
+  );
+  const notes = await db.all('SELECT * FROM lead_notes WHERE lead_id = ? ORDER BY created_at DESC', existing.id);
+
+  res.json({ ...updated, notes });
+}));
+
+app.post('/api/leads/import', requireAuth, asyncHandler(async (req, res) => {
+  const { rows } = req.body || {};
+  if (!Array.isArray(rows)) return res.status(400).json({ detail: 'rows array required' });
+
+  const storesList = await db.all('SELECT * FROM stores');
+  const usersList = await db.all('SELECT * FROM users');
+  const storesByCode = new Map(storesList.map((s) => [s.code.toLowerCase(), s.id]));
+  const usersByEmail = new Map(usersList.map((u) => [u.email.toLowerCase(), u.id]));
+  const defaultStore = storesList[0]?.id;
+
+  let imported = 0;
+  let skipped = 0;
+  const now = new Date().toISOString();
+
+  for (const r of rows) {
+    if (!r.customer_mobile || !r.product) {
+      skipped++;
+      continue;
+    }
+    const storeId = (r.store_code && storesByCode.get(String(r.store_code).toLowerCase())) || defaultStore;
+    if (!storeId) {
+      skipped++;
+      continue;
+    }
+    const assigned = r.assigned_executive_email
+      ? usersByEmail.get(String(r.assigned_executive_email).toLowerCase()) || ''
+      : '';
+    await db.run(
+      `INSERT INTO leads (
+        id, customer_name, customer_mobile, product, source, status,
+        store_id, assigned_to, approx_value, reminder_date, remarks, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      genId('lead'),
+      r.customer_name || '',
+      String(r.customer_mobile).trim(),
+      r.product,
+      r.source || 'Walk-in',
+      ['OPEN', 'LONG TERM', 'SUCCESS', 'LOST', 'DROPPED'].includes(r.status) ? r.status : 'OPEN',
+      storeId,
+      assigned,
+      r.approx_value ? Number(r.approx_value) : null,
+      r.reminder_date || '',
+      r.remarks || '',
+      now,
+      now
+    );
+    imported++;
+  }
+
+  res.json({ imported, skipped });
+}));
+
+// --- STORES ---
+app.get('/api/stores', requireAuth, asyncHandler(async (req, res) => {
+  let stores = await db.all('SELECT * FROM stores ORDER BY created_at ASC');
+  if (req.user.role === 'Sales Executive' && req.user.store_id) {
+    stores = stores.filter((s) => s.id === req.user.store_id);
+  }
+  res.json(stores.map((s) => ({ ...s, active: Boolean(s.active) })));
+}));
+
+app.post('/api/stores', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
+  const { name, code, whatsapp_group_id = '', active = true } = req.body || {};
+  if (!name || !code) return res.status(400).json({ detail: 'Name and code are required.' });
+  const id = genId('store');
+  const now = new Date().toISOString();
+  try {
+    await db.run(
+      'INSERT INTO stores (id, name, code, whatsapp_group_id, active, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      id,
+      name.trim(),
+      code.trim(),
+      whatsapp_group_id.trim(),
+      active ? 1 : 0,
+      now
+    );
+    const created = await db.get('SELECT * FROM stores WHERE id = ?', id);
+    res.status(201).json({ ...created, active: Boolean(created.active) });
+  } catch (err) {
+    res.status(400).json({ detail: err.message });
+  }
+}));
+
+app.patch('/api/stores/:id', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
+  const existing = await db.get('SELECT * FROM stores WHERE id = ?', req.params.id);
+  if (!existing) return res.status(404).json({ detail: 'Store not found' });
+  const { name, code, whatsapp_group_id, active } = req.body || {};
+  try {
+    await db.run(
+      'UPDATE stores SET name = ?, code = ?, whatsapp_group_id = ?, active = ? WHERE id = ?',
+      name !== undefined ? name.trim() : existing.name,
+      code !== undefined ? code.trim() : existing.code,
+      whatsapp_group_id !== undefined ? whatsapp_group_id.trim() : existing.whatsapp_group_id,
+      active !== undefined ? (active ? 1 : 0) : existing.active,
+      existing.id
+    );
+    const updated = await db.get('SELECT * FROM stores WHERE id = ?', existing.id);
+    res.json({ ...updated, active: Boolean(updated.active) });
+  } catch (err) {
+    res.status(400).json({ detail: err.message });
+  }
+}));
+
+app.delete('/api/stores/:id', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
+  const result = await db.run('DELETE FROM stores WHERE id = ?', req.params.id);
+  if (result.changes === 0) return res.status(404).json({ detail: 'Store not found' });
+  res.json({ ok: true });
+}));
+
+app.post('/api/stores/import', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
+  const { rows } = req.body || {};
+  if (!Array.isArray(rows)) return res.status(400).json({ detail: 'rows array required' });
+  let imported = 0;
+  let skipped = 0;
+  const now = new Date().toISOString();
+  for (const r of rows) {
+    if (!r.name || !r.code) {
+      skipped++;
+      continue;
+    }
+    const info = await db.run(
+      'INSERT OR IGNORE INTO stores (id, name, code, whatsapp_group_id, active, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      genId('store'),
+      String(r.name).trim(),
+      String(r.code).trim(),
+      String(r.whatsapp_group_id || '').trim(),
+      String(r.active).toLowerCase() === 'false' || r.active === '0' ? 0 : 1,
+      now
+    );
+    if (info.changes > 0) imported++;
+    else skipped++;
+  }
+  res.json({ imported, skipped });
+}));
+
+// --- USERS ---
+app.get('/api/users', requireAuth, asyncHandler(async (req, res) => {
+  const users = await db.all(
+    `SELECT u.id, u.name, u.email, u.mobile, u.role, u.store_id, u.active, u.created_at,
+            s.name as store_name, s.code as store_code
+     FROM users u LEFT JOIN stores s ON u.store_id = s.id
+     ORDER BY u.created_at ASC`
+  );
+  res.json(users.map((u) => ({ ...u, active: Boolean(u.active) })));
+}));
+
+app.post('/api/users', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
+  const { name, email, password, mobile = '', role = 'Sales Executive', store_id = '', active = true } = req.body || {};
+  if (!name || !email || !password) {
+    return res.status(400).json({ detail: 'Name, email, and password are required.' });
+  }
+  if (String(password).length < 6) {
+    return res.status(400).json({ detail: 'Password must be at least 6 characters.' });
+  }
+  const id = genId('user');
+  const now = new Date().toISOString();
+  const passwordHash = hashPassword(password);
+  try {
+    await db.run(
+      'INSERT INTO users (id, name, email, password_hash, mobile, role, store_id, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id,
+      name.trim(),
+      email.trim().toLowerCase(),
+      passwordHash,
+      mobile.trim(),
+      role,
+      store_id || null,
+      active ? 1 : 0,
+      now
+    );
+    const created = await db.get(
+      `SELECT u.id, u.name, u.email, u.mobile, u.role, u.store_id, u.active, u.created_at,
+              s.name as store_name
+       FROM users u LEFT JOIN stores s ON u.store_id = s.id WHERE u.id = ?`,
+      id
+    );
+    res.status(201).json({ ...created, active: Boolean(created.active) });
+  } catch (err) {
+    res.status(400).json({ detail: err.message });
+  }
+}));
+
+app.patch('/api/users/:id', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
+  const existing = await db.get('SELECT * FROM users WHERE id = ?', req.params.id);
+  if (!existing) return res.status(404).json({ detail: 'User not found' });
+  const { name, mobile, role, store_id, active, password } = req.body || {};
+  if (password !== undefined && password !== '' && String(password).length < 6) {
+    return res.status(400).json({ detail: 'Password must be at least 6 characters.' });
+  }
+  const nextHash = password ? hashPassword(password) : existing.password_hash;
+  await db.run(
+    'UPDATE users SET name = ?, password_hash = ?, mobile = ?, role = ?, store_id = ?, active = ? WHERE id = ?',
+    name !== undefined ? name.trim() : existing.name,
+    nextHash,
+    mobile !== undefined ? mobile.trim() : existing.mobile,
+    role !== undefined ? role : existing.role,
+    store_id !== undefined ? store_id || null : existing.store_id,
+    active !== undefined ? (active ? 1 : 0) : existing.active,
+    existing.id
+  );
+  const updated = await db.get(
+    `SELECT u.id, u.name, u.email, u.mobile, u.role, u.store_id, u.active, u.created_at,
+            s.name as store_name
+     FROM users u LEFT JOIN stores s ON u.store_id = s.id WHERE u.id = ?`,
+    existing.id
+  );
+  res.json({ ...updated, active: Boolean(updated.active) });
+}));
+
+app.delete('/api/users/:id', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
+  if (req.params.id === req.user.id) {
+    return res.status(400).json({ detail: 'You cannot delete your own active account.' });
+  }
+  const result = await db.run('DELETE FROM users WHERE id = ?', req.params.id);
+  if (result.changes === 0) return res.status(404).json({ detail: 'User not found' });
+  res.json({ ok: true });
+}));
+
+app.post('/api/users/import', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
+  const { rows } = req.body || {};
+  if (!Array.isArray(rows)) return res.status(400).json({ detail: 'rows array required' });
+  const storesList = await db.all('SELECT * FROM stores');
+  const storesByCode = new Map(storesList.map((s) => [s.code.toLowerCase(), s.id]));
+  let imported = 0;
+  let skipped = 0;
+  const now = new Date().toISOString();
+  for (const r of rows) {
+    if (!r.name || !r.email) {
+      skipped++;
+      continue;
+    }
+    const storeId = r.store_code ? storesByCode.get(String(r.store_code).toLowerCase()) || null : null;
+    const pwHash = hashPassword(r.password || 'Admin@123');
+    const info = await db.run(
+      'INSERT OR IGNORE INTO users (id, name, email, password_hash, mobile, role, store_id, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      genId('user'),
+      String(r.name).trim(),
+      String(r.email).trim().toLowerCase(),
+      pwHash,
+      String(r.mobile || '').trim(),
+      r.role || 'Sales Executive',
+      storeId,
+      String(r.active).toLowerCase() === 'false' || r.active === '0' ? 0 : 1,
+      now
+    );
+    if (info.changes > 0) imported++;
+    else skipped++;
+  }
+  res.json({ imported, skipped });
+}));
+
+// --- SETTINGS & BACKUPS ---
+app.get('/api/settings', requireAuth, asyncHandler(async (req, res) => {
+  const rows = await db.all('SELECT * FROM settings');
+  const result = {};
+  for (const r of rows) {
+    result[r.key] = JSON.parse(r.value);
+  }
+  const backups = await db.all('SELECT * FROM backup_history ORDER BY created_at DESC LIMIT 30');
+  res.json({ ...result, backup_history: backups });
+}));
+
+app.put('/api/settings/:key', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
+  const { key } = req.params;
+  const allowed = ['whatsapp_api', 'whatsapp_digest', 'lead_sources', 'product_types', 'backups', 'google_sheets'];
+  if (!allowed.includes(key)) return res.status(400).json({ detail: 'Invalid settings key' });
+  await db.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', key, JSON.stringify(req.body));
+  res.json(req.body);
+}));
+
+async function sendMorningDigestForAllStores() {
+  const stores = await db.all("SELECT * FROM stores WHERE active = 1 AND whatsapp_group_id != ''");
+  const openLeads = await db.all("SELECT * FROM leads WHERE COALESCE(is_deleted, 0) = 0 AND status = 'OPEN'");
+
+  const results = [];
+  for (const store of stores) {
+    const storeLeads = openLeads.filter((l) => l.store_id === store.id);
+    const overdueList = storeLeads.filter((l) => isOverdue(l.reminder_date, l.status));
+    const todayList = storeLeads.filter((l) => isSameLocalDay(l.reminder_date));
+
+    if (overdueList.length === 0 && todayList.length === 0) {
+      results.push({ store: store.name, sent: false, reason: 'No overdue or today follow-ups' });
+      continue;
+    }
+
+    const formatLine = (l) =>
+      `• ${(l.customer_name || 'Customer').toUpperCase()} (${l.customer_mobile}) — ${l.product}`;
+
+    const lines = [
+      `☀️ *MORNING FOLLOW-UP DIGEST — ${store.name}*`,
+      `━━━━━━━━━━━━━━━`,
+      `🔴 Overdue: *${overdueList.length}* | 🟡 Today: *${todayList.length}*`,
+    ];
+
+    if (overdueList.length > 0) {
+      lines.push('', '*Overdue Follow-ups:*');
+      overdueList.slice(0, 8).forEach((l) => lines.push(formatLine(l)));
+      if (overdueList.length > 8) lines.push(`_+${overdueList.length - 8} more overdue_`);
+    }
+    if (todayList.length > 0) {
+      lines.push('', '*Today’s Follow-ups:*');
+      todayList.slice(0, 8).forEach((l) => lines.push(formatLine(l)));
+      if (todayList.length > 8) lines.push(`_+${todayList.length - 8} more today_`);
+    }
+    lines.push('━━━━━━━━━━━━━━━', '⚡ Let’s follow up early and close strong!');
+
+    try {
+      const r = await sendWhatsAppGroupMessage(store.whatsapp_group_id, lines.join('\n'));
+      results.push({ store: store.name, ...r });
+    } catch (err) {
+      results.push({ store: store.name, sent: false, reason: err.message });
+    }
+  }
+  return results;
+}
+
+app.post('/api/settings/whatsapp-digest-now', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
+  const results = await sendMorningDigestForAllStores();
+  res.json({ results });
+}));
+
+app.post('/api/settings/whatsapp-test', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
+  const { group_id, message } = req.body || {};
+  if (!group_id || !message) {
+    return res.status(400).json({ detail: 'Group ID and message are required.' });
+  }
+  try {
+    const result = await sendWhatsAppGroupMessage(group_id.trim(), message.trim());
+    if (!result.sent) {
+      return res.status(400).json({ detail: result.reason });
+    }
+    res.json(result);
+  } catch (err) {
+    res.status(502).json({ detail: err.message });
+  }
+}));
+
+app.post('/api/settings/backup-now', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
+  const start = Date.now();
+  const backupDir = path.join(__dirname, 'backups');
+  if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
+
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const leads = await db.all('SELECT * FROM leads');
+  const stores = await db.all('SELECT * FROM stores');
+  const users = await db.all('SELECT id, name, email, mobile, role, store_id, active, created_at FROM users');
+  const notes = await db.all('SELECT * FROM lead_notes');
+
+  const jsonPayload = JSON.stringify({ exported_at: new Date().toISOString(), stores, users, leads, notes }, null, 2);
+  const gzBuffer = zlib.gzipSync(Buffer.from(jsonPayload, 'utf-8'));
+  const filenameJson = `protail-backup-${stamp}.json.gz`;
+  fs.writeFileSync(path.join(backupDir, filenameJson), gzBuffer);
+
+  const headers = ['id', 'customer_name', 'customer_mobile', 'product', 'source', 'status', 'store_id', 'approx_value', 'reminder_date', 'created_at'];
+  const csvRows = [headers.join(',')].concat(
+    leads.map((l) => headers.map((h) => `"${String(l[h] ?? '').replace(/"/g, '""')}"`).join(','))
+  );
+  const filenameCsv = `protail-leads-${stamp}.csv`;
+  fs.writeFileSync(path.join(backupDir, filenameCsv), csvRows.join('\n'), 'utf-8');
+
+  const id = genId('bkp');
+  const duration = Math.max(12, Date.now() - start);
+  await db.run(
+    'INSERT INTO backup_history (id, created_at, status, size_bytes, duration_ms, filename_json, filename_csv) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    id,
+    new Date().toISOString(),
+    'Completed',
+    gzBuffer.length,
+    duration,
+    filenameJson,
+    filenameCsv
+  );
+
+  const record = await db.get('SELECT * FROM backup_history WHERE id = ?', id);
+  res.status(201).json(record);
+}));
+
+app.get('/api/backups/download/:filename', (req, res) => {
+  const safeName = path.basename(req.params.filename);
+  const filePath = path.join(__dirname, 'backups', safeName);
+  if (!fs.existsSync(filePath)) return res.status(404).json({ detail: 'Backup file not found' });
+  res.download(filePath);
+});
+
+// Serve built frontend in production
+const distPath = path.join(__dirname, '..', 'client', 'dist');
+if (fs.existsSync(distPath)) {
+  app.use(express.static(distPath));
+  app.get('*', (req, res) => {
+    if (!req.path.startsWith('/api')) {
+      res.sendFile(path.join(distPath, 'index.html'));
+    }
+  });
+}
+
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(500).json({ detail: err.message || 'Internal server error' });
+});
+
+// Morning WhatsApp Digest Scheduler (checks every 60s in Asia/Kolkata)
+setInterval(async () => {
+  try {
+    const row = await db.get("SELECT value FROM settings WHERE key = 'whatsapp_digest'");
+    if (!row) return;
+    const cfg = JSON.parse(row.value);
+    if (!cfg.enabled || !cfg.time) return;
+
+    const now = new Date();
+    const istDate = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const istTime = now.toLocaleTimeString('en-GB', {
+      timeZone: 'Asia/Kolkata',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+
+    if (istTime === cfg.time && cfg.last_sent_date !== istDate) {
+      cfg.last_sent_date = istDate;
+      await db.run(
+        'INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)',
+        'whatsapp_digest',
+        JSON.stringify(cfg)
+      );
+      await sendMorningDigestForAllStores();
+    }
+  } catch (err) {
+    console.error('Morning digest scheduler error:', err.message);
+  }
+}, 60000);
+
+initDb()
+  .then(() => {
+    app.listen(PORT, () => {
+      console.log(`Protail LMS API running on http://localhost:${PORT} (${isTurso ? 'Turso' : 'local SQLite'})`);
+    });
+  })
+  .catch((err) => {
+    console.error('Failed to initialize database:', err);
+    process.exit(1);
+  });

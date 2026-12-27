@@ -1,0 +1,8 @@
+node_modules/
+.env
+.env.local
+server/protail-lms.db
+server/protail-lms.db-shm
+server/protail-lms.db-wal
+server/backups/
+.DS_Store
