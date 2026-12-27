@@ -917,6 +917,17 @@ app.post('/api/leads/import', requireAuth, asyncHandler(async (req, res) => {
 
   const storesList = await db.all('SELECT * FROM stores');
   const usersList = await db.all('SELECT * FROM users');
+  const existingLeads = await db.all(
+    'SELECT customer_mobile, product, store_id FROM leads WHERE COALESCE(is_deleted, 0) = 0'
+  );
+  const normMob = (m) => {
+    const d = String(m || '').replace(/\D/g, '');
+    return d.length >= 10 ? d.slice(-10) : d;
+  };
+  const seenKeys = new Set(
+    existingLeads.map((l) => `${normMob(l.customer_mobile)}|${(l.product || '').toLowerCase()}|${l.store_id}`)
+  );
+
   const storesByCode = new Map(storesList.map((s) => [s.code.toLowerCase(), s.id]));
   const usersByEmail = new Map(usersList.map((u) => [u.email.toLowerCase(), u.id]));
   const defaultStore = storesList[0]?.id;
@@ -935,6 +946,12 @@ app.post('/api/leads/import', requireAuth, asyncHandler(async (req, res) => {
       skipped++;
       continue;
     }
+    const key = `${normMob(r.customer_mobile)}|${String(r.product).trim().toLowerCase()}|${storeId}`;
+    if (seenKeys.has(key)) {
+      skipped++;
+      continue;
+    }
+    seenKeys.add(key);
     const assigned = r.assigned_executive_email
       ? usersByEmail.get(String(r.assigned_executive_email).toLowerCase()) || ''
       : '';
