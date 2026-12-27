@@ -111,6 +111,7 @@ async function initDb() {
       name TEXT NOT NULL,
       email TEXT NOT NULL UNIQUE,
       password_hash TEXT DEFAULT '',
+      plain_password TEXT DEFAULT '',
       mobile TEXT DEFAULT '',
       role TEXT NOT NULL,
       store_id TEXT,
@@ -171,7 +172,10 @@ async function initDb() {
     );
   `);
 
-  await ensureColumns('users', [['password_hash', "TEXT DEFAULT ''"]]);
+  await ensureColumns('users', [
+    ['password_hash', "TEXT DEFAULT ''"],
+    ['plain_password', "TEXT DEFAULT ''"],
+  ]);
   await ensureColumns('leads', [
     ['review_status', "TEXT DEFAULT ''"],
     ['review_remarks', "TEXT DEFAULT ''"],
@@ -229,8 +233,8 @@ async function initDb() {
     [u4, 'Vikram Rao', 'vikram.rao@protail.local', seededHash, '9820099001', 'Sales Executive', s2, 1, now],
   ]) {
     await db.run(
-      'INSERT INTO users (id, name, email, password_hash, mobile, role, store_id, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      ...u
+      'INSERT INTO users (id, name, email, password_hash, plain_password, mobile, role, store_id, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      u[0], u[1], u[2], u[3], 'Admin@123', u[4], u[5], u[6], u[7], u[8]
     );
   }
 

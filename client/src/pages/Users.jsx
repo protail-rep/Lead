@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../api';
-import { Plus, Upload, Pencil, Trash2, X, Eye, EyeOff } from 'lucide-react';
+import { api, getToken } from '../api';
+import { Plus, Upload, Download, Search, Pencil, Trash2, X, Eye, EyeOff } from 'lucide-react';
 
 const ROLES = ['Super Admin', 'Area Sales Manager', 'Store Manager', 'Sales Executive'];
 
@@ -13,6 +13,11 @@ export default function Users({ user }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [showPassword, setShowPassword] = useState(false);
+  const [visiblePasswords, setVisiblePasswords] = useState({});
+  const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState('');
+  const [storeFilter, setStoreFilter] = useState('');
+  const [activeFilter, setActiveFilter] = useState('');
   const [form, setForm] = useState({
     name: '',
     email: '',
@@ -112,6 +117,41 @@ export default function Users({ user }) {
     }
   }
 
+  const filteredUsers = users.filter((u) => {
+    if (search) {
+      const q = search.toLowerCase();
+      if (
+        !(u.name || '').toLowerCase().includes(q) &&
+        !(u.email || '').toLowerCase().includes(q) &&
+        !(u.mobile || '').toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+    }
+    if (roleFilter && u.role !== roleFilter) return false;
+    if (storeFilter && u.store_id !== storeFilter) return false;
+    if (activeFilter === 'active' && !u.active) return false;
+    if (activeFilter === 'inactive' && u.active) return false;
+    return true;
+  });
+
+  async function downloadUsersCsv() {
+    const res = await fetch('/api/users/export', {
+      headers: { 'x-session-token': getToken() },
+    });
+    if (!res.ok) {
+      alert('Failed to download user list.');
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `users-credentials-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   async function handleDelete(u) {
     if (!window.confirm(`Delete user "${u.name}"?`)) return;
     try {
@@ -140,7 +180,14 @@ export default function Users({ user }) {
         </div>
 
         {isSuperAdmin && (
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              onClick={downloadUsersCsv}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Download className="w-4 h-4" />
+              <span>Download CSV</span>
+            </button>
             <button
               onClick={() => navigate('/users/import')}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50"
@@ -159,6 +206,53 @@ export default function Users({ user }) {
         )}
       </div>
 
+      {/* Filters */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="relative">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search name, email, mobile…"
+            className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 text-sm focus:border-[#C40030] focus:outline-none"
+          />
+        </div>
+        <select
+          value={roleFilter}
+          onChange={(e) => setRoleFilter(e.target.value)}
+          className="rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white focus:border-[#C40030] focus:outline-none"
+        >
+          <option value="">All roles</option>
+          {ROLES.map((r) => (
+            <option key={r} value={r}>
+              {r}
+            </option>
+          ))}
+        </select>
+        <select
+          value={storeFilter}
+          onChange={(e) => setStoreFilter(e.target.value)}
+          className="rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white focus:border-[#C40030] focus:outline-none"
+        >
+          <option value="">All stores</option>
+          {stores.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+        <select
+          value={activeFilter}
+          onChange={(e) => setActiveFilter(e.target.value)}
+          className="rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white focus:border-[#C40030] focus:outline-none"
+        >
+          <option value="">All statuses</option>
+          <option value="active">Active</option>
+          <option value="inactive">Inactive</option>
+        </select>
+      </div>
+
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -166,6 +260,7 @@ export default function Users({ user }) {
               <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 <th className="text-left px-5 py-3">Name</th>
                 <th className="text-left px-5 py-3">Email</th>
+                {isSuperAdmin && <th className="text-left px-5 py-3">Password</th>}
                 <th className="text-left px-5 py-3">Role</th>
                 <th className="text-left px-5 py-3">Store</th>
                 <th className="text-left px-5 py-3">Active</th>
@@ -175,15 +270,50 @@ export default function Users({ user }) {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={isSuperAdmin ? 6 : 5} className="px-5 py-8 text-center text-slate-400">
+                  <td colSpan={isSuperAdmin ? 7 : 5} className="px-5 py-8 text-center text-slate-400">
                     Loading users…
                   </td>
                 </tr>
+              ) : filteredUsers.length === 0 ? (
+                <tr>
+                  <td colSpan={isSuperAdmin ? 7 : 5} className="px-5 py-8 text-center text-slate-400">
+                    No users match the current filters.
+                  </td>
+                </tr>
               ) : (
-                users.map((u) => (
+                filteredUsers.map((u) => {
+                  const isPwVisible = Boolean(visiblePasswords[u.id]);
+                  return (
                   <tr key={u.id} className="hover:bg-slate-50/60">
                     <td className="px-5 py-3.5 font-semibold text-slate-900">{u.name}</td>
                     <td className="px-5 py-3.5 font-mono text-xs text-slate-600">{u.email}</td>
+                    {isSuperAdmin && (
+                      <td className="px-5 py-3.5 font-mono text-xs text-slate-700 whitespace-nowrap">
+                        {u.plain_password ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <span>{isPwVisible ? u.plain_password : '••••••••'}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setVisiblePasswords((prev) => ({ ...prev, [u.id]: !prev[u.id] }))
+                              }
+                              className="p-1 text-slate-400 hover:text-slate-700"
+                              title={isPwVisible ? 'Hide password' : 'Show password'}
+                            >
+                              {isPwVisible ? (
+                                <EyeOff className="w-3.5 h-3.5" />
+                              ) : (
+                                <Eye className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400" title="Edit user to set a viewable password">
+                            Reset to view
+                          </span>
+                        )}
+                      </td>
+                    )}
                     <td className="px-5 py-3.5 text-slate-700">{u.role}</td>
                     <td className="px-5 py-3.5 text-slate-600">{u.store_name || '—'}</td>
                     <td className="px-5 py-3.5">
@@ -219,7 +349,8 @@ export default function Users({ user }) {
                       </td>
                     )}
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

@@ -1048,13 +1048,46 @@ app.post('/api/stores/import', requireAuth, requireSuperAdmin, asyncHandler(asyn
 
 // --- USERS ---
 app.get('/api/users', requireAuth, asyncHandler(async (req, res) => {
+  const isSA = req.user.role === 'Super Admin';
   const users = await db.all(
-    `SELECT u.id, u.name, u.email, u.mobile, u.role, u.store_id, u.active, u.created_at,
+    `SELECT u.id, u.name, u.email, ${isSA ? 'u.plain_password,' : ''} u.mobile, u.role, u.store_id, u.active, u.created_at,
             s.name as store_name, s.code as store_code
      FROM users u LEFT JOIN stores s ON u.store_id = s.id
      ORDER BY u.created_at ASC`
   );
   res.json(users.map((u) => ({ ...u, active: Boolean(u.active) })));
+}));
+
+app.get('/api/users/export', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
+  const users = await db.all(
+    `SELECT u.name, u.email, u.plain_password, u.mobile, u.role, u.active, u.created_at,
+            s.name as store_name, s.code as store_code
+     FROM users u LEFT JOIN stores s ON u.store_id = s.id
+     ORDER BY u.created_at ASC`
+  );
+  const headers = ['Name', 'Email', 'Password', 'Mobile', 'Role', 'Store', 'Store Code', 'Status', 'Created Date'];
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [headers.join(',')].concat(
+    users.map((u) =>
+      [
+        u.name,
+        u.email,
+        u.plain_password || '',
+        u.mobile || '',
+        u.role,
+        u.store_name || '',
+        u.store_code || '',
+        u.active ? 'Active' : 'Inactive',
+        u.created_at ? new Date(u.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '',
+      ]
+        .map(esc)
+        .join(',')
+    )
+  );
+  const stamp = new Date().toISOString().slice(0, 10);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="users-credentials-${stamp}.csv"`);
+  res.send(lines.join('\n'));
 }));
 
 app.post('/api/users', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
@@ -1070,11 +1103,12 @@ app.post('/api/users', requireAuth, requireSuperAdmin, asyncHandler(async (req, 
   const passwordHash = hashPassword(password);
   try {
     await db.run(
-      'INSERT INTO users (id, name, email, password_hash, mobile, role, store_id, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO users (id, name, email, password_hash, plain_password, mobile, role, store_id, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       id,
       name.trim(),
       email.trim().toLowerCase(),
       passwordHash,
+      String(password),
       mobile.trim(),
       role,
       store_id || null,
@@ -1082,7 +1116,7 @@ app.post('/api/users', requireAuth, requireSuperAdmin, asyncHandler(async (req, 
       now
     );
     const created = await db.get(
-      `SELECT u.id, u.name, u.email, u.mobile, u.role, u.store_id, u.active, u.created_at,
+      `SELECT u.id, u.name, u.email, u.plain_password, u.mobile, u.role, u.store_id, u.active, u.created_at,
               s.name as store_name
        FROM users u LEFT JOIN stores s ON u.store_id = s.id WHERE u.id = ?`,
       id
@@ -1101,10 +1135,12 @@ app.patch('/api/users/:id', requireAuth, requireSuperAdmin, asyncHandler(async (
     return res.status(400).json({ detail: 'Password must be at least 6 characters.' });
   }
   const nextHash = password ? hashPassword(password) : existing.password_hash;
+  const nextPlain = password ? String(password) : (existing.plain_password || '');
   await db.run(
-    'UPDATE users SET name = ?, password_hash = ?, mobile = ?, role = ?, store_id = ?, active = ? WHERE id = ?',
+    'UPDATE users SET name = ?, password_hash = ?, plain_password = ?, mobile = ?, role = ?, store_id = ?, active = ? WHERE id = ?',
     name !== undefined ? name.trim() : existing.name,
     nextHash,
+    nextPlain,
     mobile !== undefined ? mobile.trim() : existing.mobile,
     role !== undefined ? role : existing.role,
     store_id !== undefined ? store_id || null : existing.store_id,
@@ -1112,7 +1148,7 @@ app.patch('/api/users/:id', requireAuth, requireSuperAdmin, asyncHandler(async (
     existing.id
   );
   const updated = await db.get(
-    `SELECT u.id, u.name, u.email, u.mobile, u.role, u.store_id, u.active, u.created_at,
+    `SELECT u.id, u.name, u.email, u.plain_password, u.mobile, u.role, u.store_id, u.active, u.created_at,
             s.name as store_name
      FROM users u LEFT JOIN stores s ON u.store_id = s.id WHERE u.id = ?`,
     existing.id
@@ -1143,13 +1179,15 @@ app.post('/api/users/import', requireAuth, requireSuperAdmin, asyncHandler(async
       continue;
     }
     const storeId = r.store_code ? storesByCode.get(String(r.store_code).toLowerCase()) || null : null;
-    const pwHash = hashPassword(r.password || 'Admin@123');
+    const rawPw = r.password || 'Admin@123';
+    const pwHash = hashPassword(rawPw);
     const info = await db.run(
-      'INSERT OR IGNORE INTO users (id, name, email, password_hash, mobile, role, store_id, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT OR IGNORE INTO users (id, name, email, password_hash, plain_password, mobile, role, store_id, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       genId('user'),
       String(r.name).trim(),
       String(r.email).trim().toLowerCase(),
       pwHash,
+      String(rawPw),
       String(r.mobile || '').trim(),
       r.role || 'Sales Executive',
       storeId,
