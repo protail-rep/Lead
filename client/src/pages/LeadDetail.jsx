@@ -181,7 +181,7 @@ export default function LeadDetail({ user }) {
                   LEAD #{shortCode}
                 </div>
                 <h1 className="mt-1 font-display text-2xl font-extrabold text-slate-900">
-                  {lead.customer_name || 'Walk-in Customer'}
+                  {lead.customer_name || 'Customer'}
                 </h1>
                 <div className="mt-0.5 font-mono text-sm text-slate-500">{lead.customer_mobile}</div>
               </div>

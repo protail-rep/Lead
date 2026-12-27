@@ -99,7 +99,7 @@ export default function DeletedLeads() {
                   leads.map((l) => (
                     <tr key={l.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3 font-semibold text-slate-900">
-                        {l.customer_name || 'Walk-in Customer'}
+                        {l.customer_name || '—'}
                       </td>
                       <td className="px-4 py-3 font-mono text-xs text-slate-600">
                         {l.customer_mobile}

@@ -443,7 +443,7 @@ app.post('/api/leads', requireAuth, asyncHandler(async (req, res) => {
       '🌟 FRESH BUSINESS LEAD ALERT 🌟',
       `📌 Lead Source ${(created.source || 'Walk-in').toUpperCase()}`,
       '━━━━━━━━━━━━━━━',
-      `👤 ${(created.customer_name || 'Walk-in Customer').toUpperCase()} | 📞 ${created.customer_mobile}`,
+      `👤 ${(created.customer_name || 'Customer').toUpperCase()} | 📞 ${created.customer_mobile}`,
       `📺 ${(created.product || '').toUpperCase()}`,
       created.remarks ? `📝 ${created.remarks.toUpperCase()}` : null,
       '━━━━━━━━━━━━━━━',
@@ -616,7 +616,7 @@ app.delete('/api/leads/:id', requireAuth, asyncHandler(async (req, res) => {
     req.user.email,
     cleanReason,
     JSON.stringify({
-      customer_name: existing.customer_name || 'Walk-in Customer',
+      customer_name: existing.customer_name || 'Customer',
       customer_mobile: existing.customer_mobile,
       product: existing.product,
       approx_value: existing.approx_value,
@@ -673,7 +673,7 @@ app.post('/api/deleted-leads/:id/restore', requireAuth, requireSuperAdmin, async
     req.user.email,
     'Restored by Super Admin',
     JSON.stringify({
-      customer_name: existing.customer_name || 'Walk-in Customer',
+      customer_name: existing.customer_name || 'Customer',
       customer_mobile: existing.customer_mobile,
       product: existing.product,
     }),
@@ -765,7 +765,7 @@ app.get('/api/reports/manager-reviews', requireAuth, asyncHandler(async (req, re
       [
         r.id,
         fmtDate(r.created_at),
-        r.customer_name || 'Walk-in Customer',
+        r.customer_name || 'Customer',
         r.customer_mobile,
         r.product,
         r.store_name || '',

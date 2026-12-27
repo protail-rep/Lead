@@ -329,7 +329,7 @@ export default function Leads({ user }) {
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="text-base font-bold text-slate-900 truncate">
-                      {l.customer_name || 'Walk-in Customer'}
+                      {l.customer_name || '—'}
                     </div>
                     <div className="font-mono text-sm text-slate-600 mt-0.5">
                       {l.customer_mobile}
@@ -481,7 +481,7 @@ export default function Leads({ user }) {
                       className="hover:bg-slate-50 cursor-pointer transition-colors"
                     >
                       <td className="px-4 py-3 font-semibold text-slate-900">
-                        {l.customer_name || 'Walk-in Customer'}
+                        {l.customer_name || '—'}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center gap-2">
