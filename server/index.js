@@ -1231,7 +1231,7 @@ app.post('/api/settings/whatsapp-test', requireAuth, requireSuperAdmin, asyncHan
   }
 }));
 
-app.post('/api/settings/backup-now', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
+async function runFullBackup() {
   const start = Date.now();
   const backupDir = path.join(__dirname, 'backups');
   if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
@@ -1241,18 +1241,59 @@ app.post('/api/settings/backup-now', requireAuth, requireSuperAdmin, asyncHandle
   const stores = await db.all('SELECT * FROM stores');
   const users = await db.all('SELECT id, name, email, mobile, role, store_id, active, created_at FROM users');
   const notes = await db.all('SELECT * FROM lead_notes');
+  const settingsRows = await db.all('SELECT * FROM settings');
+  const auditLogs = await db.all('SELECT * FROM audit_logs');
 
-  const jsonPayload = JSON.stringify({ exported_at: new Date().toISOString(), stores, users, leads, notes }, null, 2);
+  const jsonPayload = JSON.stringify(
+    { exported_at: new Date().toISOString(), stores, users, leads, notes, settings: settingsRows, audit_logs: auditLogs },
+    null,
+    2
+  );
   const gzBuffer = zlib.gzipSync(Buffer.from(jsonPayload, 'utf-8'));
   const filenameJson = `protail-backup-${stamp}.json.gz`;
   fs.writeFileSync(path.join(backupDir, filenameJson), gzBuffer);
 
-  const headers = ['id', 'customer_name', 'customer_mobile', 'product', 'source', 'status', 'store_id', 'approx_value', 'reminder_date', 'created_at'];
+  const headers = ['id', 'customer_name', 'customer_mobile', 'product', 'source', 'status', 'loss_reason', 'store_id', 'approx_value', 'reminder_date', 'created_at'];
   const csvRows = [headers.join(',')].concat(
     leads.map((l) => headers.map((h) => `"${String(l[h] ?? '').replace(/"/g, '""')}"`).join(','))
   );
+  const csvString = csvRows.join('\n');
   const filenameCsv = `protail-leads-${stamp}.csv`;
-  fs.writeFileSync(path.join(backupDir, filenameCsv), csvRows.join('\n'), 'utf-8');
+  fs.writeFileSync(path.join(backupDir, filenameCsv), csvString, 'utf-8');
+
+  let statusLabel = 'Completed (Local)';
+  const cfgRow = await db.get("SELECT value FROM settings WHERE key = 'backups'");
+  const cfg = cfgRow ? JSON.parse(cfgRow.value) : {};
+
+  if (cfg.gdrive_webhook_url) {
+    try {
+      const resp = await fetch(cfg.gdrive_webhook_url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          folder_id: cfg.gdrive_folder_id || '',
+          files: [
+            {
+              name: filenameJson,
+              mimeType: 'application/gzip',
+              contentBase64: gzBuffer.toString('base64'),
+            },
+            {
+              name: filenameCsv,
+              mimeType: 'text/csv',
+              contentBase64: Buffer.from(csvString, 'utf-8').toString('base64'),
+            },
+          ],
+        }),
+      });
+      const respText = await resp.text();
+      if (!resp.ok) throw new Error(`Drive webhook ${resp.status}: ${respText}`);
+      statusLabel = 'Uploaded to Drive';
+    } catch (err) {
+      console.error('Google Drive backup upload failed:', err.message);
+      statusLabel = `Drive Error: ${err.message.slice(0, 60)}`;
+    }
+  }
 
   const id = genId('bkp');
   const duration = Math.max(12, Date.now() - start);
@@ -1260,14 +1301,18 @@ app.post('/api/settings/backup-now', requireAuth, requireSuperAdmin, asyncHandle
     'INSERT INTO backup_history (id, created_at, status, size_bytes, duration_ms, filename_json, filename_csv) VALUES (?, ?, ?, ?, ?, ?, ?)',
     id,
     new Date().toISOString(),
-    'Completed',
+    statusLabel,
     gzBuffer.length,
     duration,
     filenameJson,
     filenameCsv
   );
 
-  const record = await db.get('SELECT * FROM backup_history WHERE id = ?', id);
+  return db.get('SELECT * FROM backup_history WHERE id = ?', id);
+}
+
+app.post('/api/settings/backup-now', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
+  const record = await runFullBackup();
   res.status(201).json(record);
 }));
 
@@ -1294,14 +1339,9 @@ app.use((err, req, res, next) => {
   res.status(500).json({ detail: err.message || 'Internal server error' });
 });
 
-// Morning WhatsApp Digest Scheduler (checks every 60s in Asia/Kolkata)
+// Morning WhatsApp Digest & Daily Backup Scheduler (checks every 60s in Asia/Kolkata)
 setInterval(async () => {
   try {
-    const row = await db.get("SELECT value FROM settings WHERE key = 'whatsapp_digest'");
-    if (!row) return;
-    const cfg = JSON.parse(row.value);
-    if (!cfg.enabled || !cfg.time) return;
-
     const now = new Date();
     const istDate = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
     const istTime = now.toLocaleTimeString('en-GB', {
@@ -1311,17 +1351,40 @@ setInterval(async () => {
       hour12: false,
     });
 
-    if (istTime === cfg.time && cfg.last_sent_date !== istDate) {
-      cfg.last_sent_date = istDate;
-      await db.run(
-        'INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)',
-        'whatsapp_digest',
-        JSON.stringify(cfg)
-      );
-      await sendMorningDigestForAllStores();
+    const row = await db.get("SELECT value FROM settings WHERE key = 'whatsapp_digest'");
+    if (row) {
+      const cfg = JSON.parse(row.value);
+      if (cfg.enabled && cfg.time && istTime === cfg.time && cfg.last_sent_date !== istDate) {
+        cfg.last_sent_date = istDate;
+        await db.run(
+          'INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)',
+          'whatsapp_digest',
+          JSON.stringify(cfg)
+        );
+        await sendMorningDigestForAllStores();
+      }
+    }
+
+    const bkpRow = await db.get("SELECT value FROM settings WHERE key = 'backups'");
+    if (bkpRow) {
+      const bkpCfg = JSON.parse(bkpRow.value);
+      if (
+        bkpCfg.scheduled &&
+        bkpCfg.daily_time &&
+        istTime === bkpCfg.daily_time &&
+        bkpCfg.last_backup_date !== istDate
+      ) {
+        bkpCfg.last_backup_date = istDate;
+        await db.run(
+          'INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)',
+          'backups',
+          JSON.stringify(bkpCfg)
+        );
+        await runFullBackup();
+      }
     }
   } catch (err) {
-    console.error('Morning digest scheduler error:', err.message);
+    console.error('Scheduler error:', err.message);
   }
 }, 60000);
 

@@ -20,7 +20,13 @@ export default function Settings() {
   const [products, setProducts] = useState([]);
   const [newProduct, setNewProduct] = useState('');
 
-  const [backups, setBackups] = useState({ scheduled: true, daily_time: '02:00', encryption: false });
+  const [backups, setBackups] = useState({
+    scheduled: true,
+    daily_time: '02:00',
+    encryption: false,
+    gdrive_webhook_url: '',
+    gdrive_folder_id: '',
+  });
   const [backupHistory, setBackupHistory] = useState([]);
 
   const [sheets, setSheets] = useState({
@@ -447,6 +453,30 @@ export default function Settings() {
               value={backups.daily_time}
               onChange={(e) => setBackups({ ...backups, daily_time: e.target.value })}
               className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Google Drive Apps Script Webhook URL
+            </label>
+            <input
+              type="url"
+              placeholder="https://script.google.com/macros/s/.../exec"
+              value={backups.gdrive_webhook_url || ''}
+              onChange={(e) => setBackups({ ...backups, gdrive_webhook_url: e.target.value })}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono focus:border-[#C40030] focus:outline-none"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Google Drive Folder ID (optional)
+            </label>
+            <input
+              type="text"
+              placeholder="Leave empty to save in Drive root, or paste Folder ID"
+              value={backups.gdrive_folder_id || ''}
+              onChange={(e) => setBackups({ ...backups, gdrive_folder_id: e.target.value })}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono focus:border-[#C40030] focus:outline-none"
             />
           </div>
         </div>
