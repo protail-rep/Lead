@@ -46,7 +46,7 @@ export default function Login({ onLogin }) {
             Every customer. Every store. One pipeline.
           </h1>
           <p className="mt-4 text-slate-400 text-base leading-relaxed">
-            Track leads across your LG Best Shop network with role-based visibility, aging
+            Track leads across your Protail LG Best Shop network with role-based visibility, aging
             insights, and instant follow-ups.
           </p>
         </div>
