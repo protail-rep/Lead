@@ -152,7 +152,7 @@ export default function Dashboard({ user }) {
       </div>
 
       {/* Second KPI Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <button
           onClick={() => navigate('/leads?filter=today_leads')}
           className="text-left bg-white rounded-xl border border-slate-200 p-5 flex items-center justify-between hover:border-slate-300 hover:shadow-sm transition-all"
@@ -201,6 +201,24 @@ export default function Dashboard({ user }) {
           </div>
           <div className="p-2.5 rounded-xl bg-rose-100 text-rose-700">
             <AlertTriangle className="w-5 h-5" />
+          </div>
+        </button>
+
+        <button
+          onClick={() => navigate('/leads?filter=unattended')}
+          className="text-left bg-amber-50/70 rounded-xl border border-amber-200 p-5 flex items-center justify-between hover:border-amber-300 hover:shadow-sm transition-all"
+        >
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wider text-amber-800">
+              Unattended
+            </div>
+            <div className="mt-2 font-display text-2xl font-extrabold text-amber-700">
+              {data.unattended || 0}
+            </div>
+            <div className="mt-0.5 text-[11px] text-amber-700/80">No follow-up yet</div>
+          </div>
+          <div className="p-2.5 rounded-xl bg-amber-100 text-amber-700">
+            <Clock className="w-5 h-5" />
           </div>
         </button>
       </div>

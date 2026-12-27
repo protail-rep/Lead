@@ -222,6 +222,7 @@ app.get('/api/dashboard', requireAuth, asyncHandler(async (req, res) => {
   const todaysLeads = leads.filter((l) => isSameLocalDay(l.created_at)).length;
   const todayFollowUps = leads.filter((l) => l.status === 'OPEN' && isSameLocalDay(l.reminder_date)).length;
   const overdue = leads.filter((l) => isOverdue(l.reminder_date, l.status)).length;
+  const unattended = leads.filter((l) => l.status === 'OPEN' && !(l.last_followed_up_at || '')).length;
 
   const buildReviewSummary = (statusField) => ({
     pendingOpenReview: leads.filter((l) => l.status === 'OPEN' && !(l[statusField] || '')).length,
@@ -303,6 +304,7 @@ app.get('/api/dashboard', requireAuth, asyncHandler(async (req, res) => {
     todaysLeads,
     todayFollowUps,
     overdue,
+    unattended,
     smReviewSummary,
     asmReviewSummary,
     storeLeaderboard,
@@ -382,6 +384,8 @@ app.get('/api/leads', requireAuth, asyncHandler(async (req, res) => {
     leads = leads.filter((l) => l.status === 'OPEN' && isSameLocalDay(l.reminder_date));
   } else if (filter === 'overdue') {
     leads = leads.filter((l) => isOverdue(l.reminder_date, l.status));
+  } else if (filter === 'unattended') {
+    leads = leads.filter((l) => l.status === 'OPEN' && !(l.last_followed_up_at || ''));
   }
 
   res.json(leads);
@@ -702,7 +706,13 @@ app.post('/api/leads/:id/notes', requireAuth, asyncHandler(async (req, res) => {
     content.trim(),
     now
   );
-  await db.run('UPDATE leads SET updated_at = ? WHERE id = ?', now, lead.id);
+  await db.run(
+    'UPDATE leads SET last_followed_up_at = ?, last_followed_up_by = ?, updated_at = ? WHERE id = ?',
+    now,
+    req.user.name,
+    now,
+    lead.id
+  );
 
   const note = await db.get('SELECT * FROM lead_notes WHERE id = ?', id);
   res.status(201).json(note);

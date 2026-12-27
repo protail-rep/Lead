@@ -95,7 +95,7 @@ export default function Leads({ user }) {
   const storeExecutives = users.filter((u) => !form.store_id || u.store_id === form.store_id);
 
   async function markFollowedUpToday(e, leadId) {
-    e.stopPropagation();
+    if (e) e.stopPropagation();
     const updated = await api(`/api/leads/${leadId}/follow-up`, { method: 'POST' });
     setLeads((prev) =>
       prev.map((item) =>
@@ -289,7 +289,9 @@ export default function Leads({ user }) {
               ? "Today's Leads"
               : quickFilter === 'today_followups'
                 ? "Today's Follow-ups"
-                : 'Overdue Follow-ups'}
+                : quickFilter === 'unattended'
+                  ? 'Unattended Leads (No Follow-up Yet)'
+                  : 'Overdue Follow-ups'}
           </span>
           <button
             onClick={() => setQuickFilter('')}
@@ -337,6 +339,11 @@ export default function Leads({ user }) {
                   </div>
                   <div className="flex flex-col items-end gap-1 shrink-0">
                     <StatusBadge status={l.status} />
+                    {l.status === 'OPEN' && !l.last_followed_up_at && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                        Unattended
+                      </span>
+                    )}
                     {l.sm_review_status && (
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
@@ -396,6 +403,7 @@ export default function Leads({ user }) {
                 >
                   <a
                     href={`tel:${formatPhoneForDial(l.customer_mobile)}`}
+                    onClick={() => markFollowedUpToday(null, l.id)}
                     className="flex items-center justify-center gap-1.5 py-2.5 rounded-lg bg-[#C40030] text-white text-xs font-semibold"
                   >
                     <Phone className="w-3.5 h-3.5" />
@@ -403,6 +411,7 @@ export default function Leads({ user }) {
                   </a>
                   <a
                     href={getWhatsAppUrl(l.customer_mobile, waMsg)}
+                    onClick={() => markFollowedUpToday(null, l.id)}
                     target="_blank"
                     rel="noreferrer"
                     className="flex items-center justify-center gap-1.5 py-2.5 rounded-lg bg-emerald-500 text-white text-xs font-semibold"
@@ -488,6 +497,7 @@ export default function Leads({ user }) {
                           <span className="font-mono text-xs text-slate-700">{l.customer_mobile}</span>
                           <a
                             href={`tel:${formatPhoneForDial(l.customer_mobile)}`}
+                            onClick={() => markFollowedUpToday(null, l.id)}
                             title="Call"
                             className="p-1 rounded hover:bg-rose-50 text-[#C40030]"
                           >
@@ -504,6 +514,7 @@ export default function Leads({ user }) {
                                     : 'Good evening'
                               }! This is ${user?.name || l.owner_name || 'our team'} from Protail LG Best Shop (${l.store_name || 'Protail'}). Following up on your ${l.product} enquiry — how can I assist you today?`
                             )}
+                            onClick={() => markFollowedUpToday(null, l.id)}
                             target="_blank"
                             rel="noreferrer"
                             title="WhatsApp"
@@ -519,6 +530,11 @@ export default function Leads({ user }) {
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <StatusBadge status={l.status} />
+                          {l.status === 'OPEN' && !l.last_followed_up_at && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                              Unattended
+                            </span>
+                          )}
                           {l.sm_review_status && (
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
@@ -562,13 +578,20 @@ export default function Leads({ user }) {
                             <span>Followed up today ({l.last_followed_up_by})</span>
                           </div>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={(e) => markFollowedUpToday(e, l.id)}
-                            className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 text-[10px] font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                          >
-                            Mark followed up
-                          </button>
+                          <div className="mt-1 flex flex-col items-start gap-1">
+                            {l.last_followed_up_at && (
+                              <span className="text-[10px] text-slate-400">
+                                Last: {formatShortDate(l.last_followed_up_at)} ({l.last_followed_up_by})
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={(e) => markFollowedUpToday(e, l.id)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200 text-[10px] font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                            >
+                              Mark followed up
+                            </button>
+                          </div>
                         )}
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">

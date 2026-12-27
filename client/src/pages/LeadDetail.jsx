@@ -185,12 +185,20 @@ export default function LeadDetail({ user }) {
                 </h1>
                 <div className="mt-0.5 font-mono text-sm text-slate-500">{lead.customer_mobile}</div>
               </div>
-              <StatusBadge status={lead.status} />
+              <div className="flex flex-col items-end gap-1.5">
+                <StatusBadge status={lead.status} />
+                {lead.status === 'OPEN' && !lead.last_followed_up_at && (
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                    Unattended
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <a
                 href={`tel:${formatPhoneForDial(lead.customer_mobile)}`}
+                onClick={handleMarkFollowedUp}
                 className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[#C40030] hover:bg-[#9E0025] text-white text-sm font-semibold transition-colors"
               >
                 <Phone className="w-4 h-4" />
@@ -198,6 +206,7 @@ export default function LeadDetail({ user }) {
               </a>
               <a
                 href={waUrl}
+                onClick={handleMarkFollowedUp}
                 target="_blank"
                 rel="noreferrer"
                 className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-semibold transition-colors"
@@ -272,6 +281,14 @@ export default function LeadDetail({ user }) {
               <div>
                 <div className="text-xs text-slate-400">Last updated</div>
                 <div className="text-xs text-slate-600 mt-0.5">{formatDateTime(lead.updated_at)}</div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-400">Last attended</div>
+                <div className="text-xs text-slate-600 mt-0.5">
+                  {lead.last_followed_up_at
+                    ? `${formatDateTime(lead.last_followed_up_at)} (${lead.last_followed_up_by})`
+                    : 'Not attended yet'}
+                </div>
               </div>
             </div>
           </div>
