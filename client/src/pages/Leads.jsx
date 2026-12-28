@@ -127,6 +127,35 @@ export default function Leads({ user }) {
     URL.revokeObjectURL(url);
   }
 
+  async function downloadLeadsCsv() {
+    const params = new URLSearchParams();
+    if (search) params.set('search', search);
+    if (status) params.set('status', status);
+    if (storeId) params.set('store_id', storeId);
+    if (aging) params.set('aging', aging);
+    if (reviewStatus) params.set('review_status', reviewStatus);
+    if (reviewScope) params.set('review_scope', reviewScope);
+    if (quickFilter) params.set('filter', quickFilter);
+    if (sort && sort !== 'newest') params.set('sort', sort);
+
+    const res = await fetch(`/api/leads/export?${params.toString()}`, {
+      headers: { 'x-session-token': getToken() },
+    });
+    if (!res.ok) {
+      alert('Failed to export leads.');
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const storeObj = stores.find((s) => s.id === storeId);
+    const suffix = storeObj ? storeObj.code.toLowerCase() : 'all';
+    a.href = url;
+    a.download = `leads-${suffix}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   async function handleCreate(e) {
     e.preventDefault();
     setSaving(true);
@@ -181,6 +210,13 @@ export default function Leads({ user }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            onClick={downloadLeadsCsv}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <Download className="w-4 h-4" />
+            <span>{storeId ? 'Export Store CSV' : 'Export All CSV'}</span>
+          </button>
           {canDownloadReviewReport && (
             <button
               onClick={downloadReviewReport}

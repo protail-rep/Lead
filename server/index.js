@@ -391,6 +391,110 @@ app.get('/api/leads', requireAuth, asyncHandler(async (req, res) => {
   res.json(leads);
 }));
 
+app.get('/api/leads/export', requireAuth, asyncHandler(async (req, res) => {
+  const { search = '', status = '', store_id = '', aging = '', review_status = '', review_scope = '', filter = '', sort = 'newest' } = req.query;
+  const orderDir = sort === 'oldest' ? 'ASC' : 'DESC';
+  const rawLeads = await db.all(
+    `SELECT l.*, s.name as store_name, s.code as store_code, u.name as owner_name
+     FROM leads l
+     LEFT JOIN stores s ON l.store_id = s.id
+     LEFT JOIN users u ON l.assigned_to = u.id
+     WHERE COALESCE(l.is_deleted, 0) = 0
+     ORDER BY l.created_at ${orderDir}`
+  );
+
+  let leads = scopeLeadsForUser(rawLeads, req.user);
+
+  if (search) {
+    const q = search.toLowerCase();
+    leads = leads.filter(
+      (l) =>
+        (l.customer_name || '').toLowerCase().includes(q) ||
+        (l.customer_mobile || '').toLowerCase().includes(q) ||
+        (l.product || '').toLowerCase().includes(q)
+    );
+  }
+  if (status) leads = leads.filter((l) => l.status === status);
+  if (store_id) leads = leads.filter((l) => l.store_id === store_id);
+  if (aging) leads = leads.filter((l) => getAgingBucket(l.created_at) === aging);
+
+  const scopeField =
+    review_scope === 'sm' || (!review_scope && req.user.role === 'Store Manager')
+      ? 'sm_review_status'
+      : 'review_status';
+  if (review_status === 'pending') leads = leads.filter((l) => !(l[scopeField] || ''));
+  else if (review_status) leads = leads.filter((l) => (l[scopeField] || '') === review_status);
+
+  if (filter === 'today_leads') leads = leads.filter((l) => isSameLocalDay(l.created_at));
+  else if (filter === 'today_followups') leads = leads.filter((l) => l.status === 'OPEN' && isSameLocalDay(l.reminder_date));
+  else if (filter === 'overdue') leads = leads.filter((l) => isOverdue(l.reminder_date, l.status));
+  else if (filter === 'unattended') leads = leads.filter((l) => l.status === 'OPEN' && !(l.last_followed_up_at || ''));
+
+  const headers = [
+    'Lead ID',
+    'Created Date',
+    'Customer Name',
+    'Mobile',
+    'Product',
+    'Lead Source',
+    'Store',
+    'Store Code',
+    'Sales Executive',
+    'Status',
+    'Loss / Drop Reason',
+    'Approx Value',
+    'Follow-up Date',
+    'Last Attended Date',
+    'Last Attended By',
+    'Remarks',
+    'SM Review Status',
+    'SM Remarks',
+    'ASM / Admin Review Status',
+    'ASM / Admin Remarks',
+  ];
+
+  const fmtDate = (iso) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    return isNaN(d.getTime()) ? '' : d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+  };
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+
+  const csvLines = [headers.join(',')].concat(
+    leads.map((l) =>
+      [
+        l.id,
+        fmtDate(l.created_at),
+        l.customer_name || '',
+        l.customer_mobile,
+        l.product,
+        l.source || '',
+        l.store_name || '',
+        l.store_code || '',
+        l.owner_name || 'Unassigned',
+        l.status,
+        l.loss_reason || '',
+        l.approx_value ?? '',
+        fmtDate(l.reminder_date),
+        fmtDate(l.last_followed_up_at),
+        l.last_followed_up_by || '',
+        l.remarks || '',
+        l.sm_review_status || '',
+        l.sm_review_remarks || '',
+        l.review_status || '',
+        l.review_remarks || '',
+      ]
+        .map(esc)
+        .join(',')
+    )
+  );
+
+  const stamp = new Date().toISOString().slice(0, 10);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="leads-export-${stamp}.csv"`);
+  res.send(csvLines.join('\n'));
+}));
+
 app.post('/api/leads', requireAuth, asyncHandler(async (req, res) => {
   const {
     customer_name = '',
