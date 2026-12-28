@@ -92,6 +92,36 @@ export function formatRespectfulName(name) {
   return `Mr./Ms. ${clean}`;
 }
 
+export const PRIORITIES = ['Hot', 'Warm', 'Cold'];
+
+export const DEFAULT_WA_TEMPLATES = [
+  {
+    name: 'Follow-up Greeting',
+    body: 'Hello {name}, {greeting}! This is {sender} from Protail LG Best Shop ({store}). Following up on your {product} enquiry — how can I assist you today?',
+  },
+  {
+    name: 'Store Visit & Timings',
+    body: 'Hello {name}, {greeting}! We would love to welcome you to Protail LG Best Shop ({store}) for a live demo of the {product}. Our store is open 10:30 AM – 9:00 PM. Let me know when you plan to visit!',
+  },
+  {
+    name: 'Offer & EMI Info',
+    body: 'Hello {name}, {greeting}! This is {sender} from Protail LG Best Shop ({store}). We have special cashback & easy EMI offers on {product} right now. Would you like me to share the best price?',
+  },
+  {
+    name: 'Quote Follow-up',
+    body: 'Hello {name}, {greeting}! Checking in regarding the {product} quote from Protail LG Best Shop ({store}). Please let me know if you have any questions or would like to proceed.',
+  },
+];
+
+export function renderWaTemplate(templateBody, vars) {
+  return String(templateBody || '')
+    .replace(/\{name\}/gi, vars.name || 'there')
+    .replace(/\{greeting\}/gi, vars.greeting || 'Good day')
+    .replace(/\{sender\}/gi, vars.sender || 'our team')
+    .replace(/\{store\}/gi, vars.store || 'Protail')
+    .replace(/\{product\}/gi, vars.product || 'product');
+}
+
 export const LOSS_REASONS = [
   'Price / Competitor Offer',
   'Bought Elsewhere',

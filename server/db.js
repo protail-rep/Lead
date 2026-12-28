@@ -193,6 +193,7 @@ async function initDb() {
     ['sm_reviewed_at', "TEXT DEFAULT ''"],
     ['loss_reason', "TEXT DEFAULT ''"],
     ['created_at_edited', 'INTEGER NOT NULL DEFAULT 0'],
+    ['priority', "TEXT DEFAULT 'Warm'"],
   ]);
 
   const row = await db.get('SELECT COUNT(*) as c FROM stores');
@@ -273,6 +274,24 @@ async function initDb() {
   const defaults = [
     ['whatsapp_api', { enabled: false, api_url: 'https://cloudwa.aipowersolutions.in/api/send_group', instance_id: '', access_token: '' }],
     ['whatsapp_digest', { enabled: false, time: '09:30', last_sent_date: '' }],
+    ['whatsapp_templates', [
+      {
+        name: 'Follow-up Greeting',
+        body: 'Hello {name}, {greeting}! This is {sender} from Protail LG Best Shop ({store}). Following up on your {product} enquiry — how can I assist you today?',
+      },
+      {
+        name: 'Store Visit & Timings',
+        body: 'Hello {name}, {greeting}! We would love to welcome you to Protail LG Best Shop ({store}) for a live demo of the {product}. Our store is open 10:30 AM – 9:00 PM. Let me know when you plan to visit!',
+      },
+      {
+        name: 'Offer & EMI Info',
+        body: 'Hello {name}, {greeting}! This is {sender} from Protail LG Best Shop ({store}). We have special cashback & easy EMI offers on {product} right now. Would you like me to share the best price?',
+      },
+      {
+        name: 'Quote Follow-up',
+        body: 'Hello {name}, {greeting}! Checking in regarding the {product} quote from Protail LG Best Shop ({store}). Please let me know if you have any questions or would like to proceed.',
+      },
+    ]],
     ['lead_sources', ['Walk-in', 'Phone', 'WhatsApp', 'Website', 'Referral', 'Google Ads', 'Facebook', 'Instagram', 'Other']],
     ['product_types', ['OLED TV', 'QNED TV', 'LED TV', 'Refrigerator', 'Air Conditioner', 'Washing Machine', 'Microwave', 'Dishwasher', 'Soundbar', 'Monitor']],
     ['backups', { scheduled: true, daily_time: '02:00', encryption: false, email_recipients: [] }],

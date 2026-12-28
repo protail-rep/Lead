@@ -18,3 +18,21 @@ export default function StatusBadge({ status }) {
     </span>
   );
 }
+
+const PRIORITY_STYLES = {
+  Hot: 'bg-rose-50 text-rose-700 border-rose-200',
+  Warm: 'bg-amber-50 text-amber-700 border-amber-200',
+  Cold: 'bg-sky-50 text-sky-700 border-sky-200',
+};
+
+export function PriorityBadge({ priority = 'Warm' }) {
+  const val = priority || 'Warm';
+  const cls = PRIORITY_STYLES[val] || PRIORITY_STYLES.Warm;
+  return (
+    <span
+      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${cls}`}
+    >
+      {val === 'Hot' ? '🔥 Hot' : val}
+    </span>
+  );
+}

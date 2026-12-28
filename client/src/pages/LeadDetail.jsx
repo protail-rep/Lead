@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { api, formatINR, formatDateTime, isSameLocalDay, formatRespectfulName, getWhatsAppUrl, formatPhoneForDial, LOSS_REASONS } from '../api';
-import StatusBadge from '../components/StatusBadge';
+import { api, formatINR, formatDateTime, isSameLocalDay, formatRespectfulName, getWhatsAppUrl, formatPhoneForDial, LOSS_REASONS, PRIORITIES, DEFAULT_WA_TEMPLATES, renderWaTemplate } from '../api';
+import StatusBadge, { PriorityBadge } from '../components/StatusBadge';
 import { ArrowLeft, Phone, MessageCircle, Trash2, CheckCircle2, X } from 'lucide-react';
 
 export default function LeadDetail({ user }) {
@@ -40,13 +40,18 @@ export default function LeadDetail({ user }) {
   const [customLossReason, setCustomLossReason] = useState('');
   const [origDate, setOrigDate] = useState('');
   const [origDateError, setOrigDateError] = useState('');
+  const [waTemplates, setWaTemplates] = useState(DEFAULT_WA_TEMPLATES);
+  const [selectedTplIdx, setSelectedTplIdx] = useState(0);
 
   useEffect(() => {
-    Promise.all([api(`/api/leads/${id}`), api('/api/stores'), api('/api/users')])
-      .then(([l, st, us]) => {
+    Promise.all([api(`/api/leads/${id}`), api('/api/stores'), api('/api/users'), api('/api/settings')])
+      .then(([l, st, us, cfg]) => {
         setLead(l);
         setStores(st);
         setUsers(us);
+        if (Array.isArray(cfg?.whatsapp_templates) && cfg.whatsapp_templates.length > 0) {
+          setWaTemplates(cfg.whatsapp_templates);
+        }
         setAssignedTo(l.assigned_to || '');
         setReminder(l.reminder_date || '');
         setCustomerName(l.customer_name || '');
@@ -161,7 +166,14 @@ export default function LeadDetail({ user }) {
   const hr = new Date().getHours();
   const timeGreeting = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
   const senderName = user?.name || lead.owner_name || 'our team';
-  const waMessage = `Hello ${formatRespectfulName(lead.customer_name)}, ${timeGreeting}! This is ${senderName} from Protail LG Best Shop (${lead.store_name || 'Protail'}). Following up on your ${lead.product} enquiry — how can I assist you today?`;
+  const activeTpl = waTemplates[selectedTplIdx] || waTemplates[0] || DEFAULT_WA_TEMPLATES[0];
+  const waMessage = renderWaTemplate(activeTpl.body, {
+    name: formatRespectfulName(lead.customer_name),
+    greeting: timeGreeting,
+    sender: senderName,
+    store: lead.store_name || 'Protail',
+    product: lead.product,
+  });
   const waUrl = getWhatsAppUrl(lead.customer_mobile, waMessage);
 
   return (
@@ -196,13 +208,33 @@ export default function LeadDetail({ user }) {
                 <div className="mt-0.5 font-mono text-sm text-slate-500">{lead.customer_mobile}</div>
               </div>
               <div className="flex flex-col items-end gap-1.5">
-                <StatusBadge status={lead.status} />
+                <div className="flex items-center gap-1.5">
+                  <PriorityBadge priority={lead.priority} />
+                  <StatusBadge status={lead.status} />
+                </div>
                 {lead.status === 'OPEN' && !lead.last_followed_up_at && (
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
                     Unattended
                   </span>
                 )}
               </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 bg-slate-50 rounded-lg border border-slate-200 px-3 py-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 shrink-0">
+                WhatsApp Template
+              </span>
+              <select
+                value={selectedTplIdx}
+                onChange={(e) => setSelectedTplIdx(Number(e.target.value))}
+                className="text-xs font-medium text-slate-800 bg-transparent focus:outline-none truncate max-w-[220px] sm:max-w-xs"
+              >
+                {waTemplates.map((t, idx) => (
+                  <option key={idx} value={idx}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -375,6 +407,32 @@ export default function LeadDetail({ user }) {
               <option value="LOST">LOST</option>
               <option value="DROPPED">DROPPED</option>
             </select>
+
+            <div className="pt-2 border-t border-slate-100">
+              <div className="text-[11px] font-bold tracking-wider uppercase text-slate-500 mb-1.5">
+                Priority / Temperature
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {PRIORITIES.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => patchLead({ priority: p })}
+                    className={`py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                      (lead.priority || 'Warm') === p
+                        ? p === 'Hot'
+                          ? 'bg-rose-600 text-white border-rose-600'
+                          : p === 'Warm'
+                            ? 'bg-amber-500 text-white border-amber-500'
+                            : 'bg-sky-600 text-white border-sky-600'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {p === 'Hot' ? '🔥 Hot' : p}
+                  </button>
+                ))}
+              </div>
+            </div>
 
             {pendingStatus && (
               <div className="pt-2 space-y-2 border-t border-slate-100">

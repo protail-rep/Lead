@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { api, getToken, formatINR, formatShortDate, formatDateTime, isOverdue, isSameLocalDay, formatRespectfulName, getWhatsAppUrl, formatPhoneForDial, LOSS_REASONS } from '../api';
-import StatusBadge from '../components/StatusBadge';
+import { api, getToken, formatINR, formatShortDate, formatDateTime, isOverdue, isSameLocalDay, formatRespectfulName, getWhatsAppUrl, formatPhoneForDial, LOSS_REASONS, PRIORITIES } from '../api';
+import StatusBadge, { PriorityBadge } from '../components/StatusBadge';
 import { Plus, Upload, Download, Search, Phone, MessageCircle, X, ArrowUpDown, CheckCircle2 } from 'lucide-react';
 
 export default function Leads({ user }) {
@@ -23,6 +23,7 @@ export default function Leads({ user }) {
     isSalesExec && user?.store_id ? user.store_id : searchParams.get('store_id') || ''
   );
   const [aging, setAging] = useState(searchParams.get('aging') || '');
+  const [priorityFilter, setPriorityFilter] = useState(searchParams.get('priority') || '');
   const [reviewStatus, setReviewStatus] = useState(searchParams.get('review_status') || '');
   const [reviewScope, setReviewScope] = useState(searchParams.get('review_scope') || '');
   const [quickFilter, setQuickFilter] = useState(searchParams.get('filter') || '');
@@ -44,6 +45,7 @@ export default function Leads({ user }) {
     reminder_date: '',
     remarks: '',
     loss_reason: '',
+    priority: 'Warm',
   });
 
   useEffect(() => {
@@ -66,6 +68,7 @@ export default function Leads({ user }) {
     if (status) params.set('status', status);
     if (storeId) params.set('store_id', storeId);
     if (aging) params.set('aging', aging);
+    if (priorityFilter) params.set('priority', priorityFilter);
     if (reviewStatus) params.set('review_status', reviewStatus);
     if (reviewScope) params.set('review_scope', reviewScope);
     if (quickFilter) params.set('filter', quickFilter);
@@ -76,7 +79,7 @@ export default function Leads({ user }) {
     api(`/api/leads?${params.toString()}`)
       .then(setLeads)
       .finally(() => setLoading(false));
-  }, [search, status, storeId, aging, reviewStatus, reviewScope, quickFilter, sort]);
+  }, [search, status, storeId, aging, priorityFilter, reviewStatus, reviewScope, quickFilter, sort]);
 
   useEffect(() => {
     const digits = (form.customer_mobile || '').replace(/\D/g, '');
@@ -133,6 +136,7 @@ export default function Leads({ user }) {
     if (status) params.set('status', status);
     if (storeId) params.set('store_id', storeId);
     if (aging) params.set('aging', aging);
+    if (priorityFilter) params.set('priority', priorityFilter);
     if (reviewStatus) params.set('review_status', reviewStatus);
     if (reviewScope) params.set('review_scope', reviewScope);
     if (quickFilter) params.set('filter', quickFilter);
@@ -178,6 +182,7 @@ export default function Leads({ user }) {
         reminder_date: '',
         remarks: '',
         loss_reason: '',
+        priority: 'Warm',
       });
       const params = new URLSearchParams();
       if (search) params.set('search', search);
@@ -244,7 +249,7 @@ export default function Leads({ user }) {
       </div>
 
       {/* Filters */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+      <div className="bg-white rounded-xl border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
@@ -294,6 +299,19 @@ export default function Leads({ user }) {
           <option value="61-90">61-90 days</option>
           <option value="91-180">91-180 days</option>
           <option value="180+">180+ days</option>
+        </select>
+
+        <select
+          value={priorityFilter}
+          onChange={(e) => setPriorityFilter(e.target.value)}
+          className="rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white focus:border-[#C40030] focus:outline-none"
+        >
+          <option value="">All priorities</option>
+          {PRIORITIES.map((p) => (
+            <option key={p} value={p}>
+              {p}
+            </option>
+          ))}
         </select>
 
         <select
@@ -374,7 +392,10 @@ export default function Leads({ user }) {
                     </div>
                   </div>
                   <div className="flex flex-col items-end gap-1 shrink-0">
-                    <StatusBadge status={l.status} />
+                    <div className="flex items-center gap-1">
+                      <PriorityBadge priority={l.priority} />
+                      <StatusBadge status={l.status} />
+                    </div>
                     {l.status === 'OPEN' && !l.last_followed_up_at && (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
                         Unattended
@@ -566,6 +587,7 @@ export default function Leads({ user }) {
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <StatusBadge status={l.status} />
+                          <PriorityBadge priority={l.priority} />
                           {l.status === 'OPEN' && !l.last_followed_up_at && (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
                               Unattended
@@ -722,7 +744,7 @@ export default function Leads({ user }) {
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Product *
@@ -754,6 +776,21 @@ export default function Leads({ user }) {
                     {sources.map((s) => (
                       <option key={s} value={s}>
                         {s}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Priority</label>
+                  <select
+                    value={form.priority}
+                    onChange={(e) => setForm({ ...form, priority: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:border-[#C40030] focus:outline-none"
+                  >
+                    {PRIORITIES.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
                       </option>
                     ))}
                   </select>

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api, formatDateTime } from '../api';
+import { api, formatDateTime, DEFAULT_WA_TEMPLATES } from '../api';
 import { Eye, EyeOff, X, Plus, Download, CheckCircle2 } from 'lucide-react';
 
 export default function Settings() {
@@ -13,6 +13,9 @@ export default function Settings() {
   const [testStatus, setTestStatus] = useState(null);
   const [digest, setDigest] = useState({ enabled: false, time: '09:30', last_sent_date: '' });
   const [digestResults, setDigestResults] = useState(null);
+  const [templates, setTemplates] = useState(DEFAULT_WA_TEMPLATES);
+  const [newTplName, setNewTplName] = useState('');
+  const [newTplBody, setNewTplBody] = useState('');
 
   const [sources, setSources] = useState([]);
   const [newSource, setNewSource] = useState('');
@@ -41,6 +44,9 @@ export default function Settings() {
       .then((data) => {
         if (data.whatsapp_api) setWa(data.whatsapp_api);
         if (data.whatsapp_digest) setDigest(data.whatsapp_digest);
+        if (Array.isArray(data.whatsapp_templates) && data.whatsapp_templates.length > 0) {
+          setTemplates(data.whatsapp_templates);
+        }
         if (data.lead_sources) setSources(data.lead_sources);
         if (data.product_types) setProducts(data.product_types);
         if (data.backups) setBackups(data.backups);
@@ -295,6 +301,87 @@ export default function Settings() {
             )}
           </div>
         )}
+      </section>
+
+      {/* WhatsApp Quick-Reply Templates */}
+      <section className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-[11px] font-semibold tracking-wider uppercase text-[#C40030]">
+              Messaging
+            </div>
+            <h2 className="font-display text-lg font-bold text-slate-900">
+              WhatsApp Quick-Reply Templates
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Placeholders: <span className="font-mono">{'{name}'}</span>,{' '}
+              <span className="font-mono">{'{greeting}'}</span>,{' '}
+              <span className="font-mono">{'{sender}'}</span>,{' '}
+              <span className="font-mono">{'{store}'}</span>,{' '}
+              <span className="font-mono">{'{product}'}</span>
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => saveKey('whatsapp_templates', templates, 'WhatsApp templates')}
+            className="px-4 py-2 rounded-lg bg-[#C40030] hover:bg-[#9E0025] text-white text-xs font-semibold"
+          >
+            Save templates
+          </button>
+        </div>
+
+        <div className="space-y-2.5">
+          {templates.map((t, idx) => (
+            <div
+              key={idx}
+              className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 flex items-start justify-between gap-3"
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-slate-800">{t.name}</div>
+                <div className="text-xs text-slate-600 mt-0.5">{t.body}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTemplates(templates.filter((_, i) => i !== idx))}
+                className="text-slate-400 hover:text-rose-600 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <div className="pt-2 border-t border-slate-100 space-y-2">
+          <input
+            type="text"
+            placeholder="Template name (e.g. Festive Offer)"
+            value={newTplName}
+            onChange={(e) => setNewTplName(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#C40030] focus:outline-none"
+          />
+          <textarea
+            rows={2}
+            placeholder="Template message using {name}, {greeting}, {sender}, {store}, {product}…"
+            value={newTplBody}
+            onChange={(e) => setNewTplBody(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#C40030] focus:outline-none"
+          />
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                if (!newTplName.trim() || !newTplBody.trim()) return;
+                setTemplates([...templates, { name: newTplName.trim(), body: newTplBody.trim() }]);
+                setNewTplName('');
+                setNewTplBody('');
+              }}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add template</span>
+            </button>
+          </div>
+        </div>
       </section>
 
       {/* Lead Sources */}

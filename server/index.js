@@ -337,7 +337,7 @@ app.get('/api/leads/check-duplicate', requireAuth, asyncHandler(async (req, res)
 }));
 
 app.get('/api/leads', requireAuth, asyncHandler(async (req, res) => {
-  const { search = '', status = '', store_id = '', aging = '', review_status = '', review_scope = '', filter = '', sort = 'newest' } = req.query;
+  const { search = '', status = '', store_id = '', aging = '', priority = '', review_status = '', review_scope = '', filter = '', sort = 'newest' } = req.query;
   const orderDir = sort === 'oldest' ? 'ASC' : 'DESC';
   const rawLeads = await db.all(
     `SELECT l.*, s.name as store_name, s.code as store_code, u.name as owner_name
@@ -368,6 +368,9 @@ app.get('/api/leads', requireAuth, asyncHandler(async (req, res) => {
   if (aging) {
     leads = leads.filter((l) => getAgingBucket(l.created_at) === aging);
   }
+  if (priority) {
+    leads = leads.filter((l) => (l.priority || 'Warm') === priority);
+  }
   const scopeField =
     review_scope === 'sm' || (!review_scope && req.user.role === 'Store Manager')
       ? 'sm_review_status'
@@ -392,7 +395,7 @@ app.get('/api/leads', requireAuth, asyncHandler(async (req, res) => {
 }));
 
 app.get('/api/leads/export', requireAuth, asyncHandler(async (req, res) => {
-  const { search = '', status = '', store_id = '', aging = '', review_status = '', review_scope = '', filter = '', sort = 'newest' } = req.query;
+  const { search = '', status = '', store_id = '', aging = '', priority = '', review_status = '', review_scope = '', filter = '', sort = 'newest' } = req.query;
   const orderDir = sort === 'oldest' ? 'ASC' : 'DESC';
   const rawLeads = await db.all(
     `SELECT l.*, s.name as store_name, s.code as store_code, u.name as owner_name
@@ -417,6 +420,7 @@ app.get('/api/leads/export', requireAuth, asyncHandler(async (req, res) => {
   if (status) leads = leads.filter((l) => l.status === status);
   if (store_id) leads = leads.filter((l) => l.store_id === store_id);
   if (aging) leads = leads.filter((l) => getAgingBucket(l.created_at) === aging);
+  if (priority) leads = leads.filter((l) => (l.priority || 'Warm') === priority);
 
   const scopeField =
     review_scope === 'sm' || (!review_scope && req.user.role === 'Store Manager')
@@ -440,6 +444,7 @@ app.get('/api/leads/export', requireAuth, asyncHandler(async (req, res) => {
     'Store',
     'Store Code',
     'Sales Executive',
+    'Priority',
     'Status',
     'Loss / Drop Reason',
     'Approx Value',
@@ -472,6 +477,7 @@ app.get('/api/leads/export', requireAuth, asyncHandler(async (req, res) => {
         l.store_name || '',
         l.store_code || '',
         l.owner_name || 'Unassigned',
+        l.priority || 'Warm',
         l.status,
         l.loss_reason || '',
         l.approx_value ?? '',
@@ -508,6 +514,7 @@ app.post('/api/leads', requireAuth, asyncHandler(async (req, res) => {
     reminder_date = '',
     remarks = '',
     loss_reason = '',
+    priority = 'Warm',
   } = req.body || {};
 
   const targetStoreId =
@@ -522,8 +529,8 @@ app.post('/api/leads', requireAuth, asyncHandler(async (req, res) => {
   await db.run(
     `INSERT INTO leads (
       id, customer_name, customer_mobile, product, source, status,
-      store_id, assigned_to, approx_value, reminder_date, remarks, loss_reason, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      store_id, assigned_to, approx_value, reminder_date, remarks, loss_reason, priority, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     customer_name.trim(),
     customer_mobile.trim(),
@@ -536,6 +543,7 @@ app.post('/api/leads', requireAuth, asyncHandler(async (req, res) => {
     reminder_date || '',
     remarks.trim(),
     ['LOST', 'DROPPED'].includes(status) ? String(loss_reason || '').trim() : '',
+    ['Hot', 'Warm', 'Cold'].includes(priority) ? priority : 'Warm',
     now,
     now
   );
@@ -654,6 +662,7 @@ app.patch('/api/leads/:id', requireAuth, asyncHandler(async (req, res) => {
       reminder_date = ?,
       remarks = ?,
       loss_reason = ?,
+      priority = ?,
       created_at = ?,
       created_at_edited = ?,
       updated_at = ?
@@ -673,6 +682,7 @@ app.patch('/api/leads/:id', requireAuth, asyncHandler(async (req, res) => {
     fields.reminder_date !== undefined ? fields.reminder_date : existing.reminder_date,
     fields.remarks !== undefined ? fields.remarks : existing.remarks,
     nextLossReason,
+    ['Hot', 'Warm', 'Cold'].includes(fields.priority) ? fields.priority : (existing.priority || 'Warm'),
     nextCreatedAt,
     nextCreatedAtEdited,
     now,
@@ -1115,8 +1125,8 @@ app.post('/api/leads/import', requireAuth, asyncHandler(async (req, res) => {
     await db.run(
       `INSERT INTO leads (
         id, customer_name, customer_mobile, product, source, status,
-        store_id, assigned_to, approx_value, reminder_date, remarks, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        store_id, assigned_to, approx_value, reminder_date, remarks, priority, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       leadId,
       r.customer_name || '',
       String(r.customer_mobile).trim(),
@@ -1128,6 +1138,7 @@ app.post('/api/leads/import', requireAuth, asyncHandler(async (req, res) => {
       r.approx_value ? Number(r.approx_value) : null,
       r.reminder_date || '',
       r.remarks || '',
+      ['Hot', 'Warm', 'Cold'].includes(r.priority) ? r.priority : 'Warm',
       leadCreatedAt,
       leadCreatedAt
     );
@@ -1399,7 +1410,7 @@ app.get('/api/settings', requireAuth, asyncHandler(async (req, res) => {
 
 app.put('/api/settings/:key', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
   const { key } = req.params;
-  const allowed = ['whatsapp_api', 'whatsapp_digest', 'lead_sources', 'product_types', 'backups', 'google_sheets'];
+  const allowed = ['whatsapp_api', 'whatsapp_digest', 'whatsapp_templates', 'lead_sources', 'product_types', 'backups', 'google_sheets'];
   if (!allowed.includes(key)) return res.status(400).json({ detail: 'Invalid settings key' });
   await db.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', key, JSON.stringify(req.body));
   res.json(req.body);
