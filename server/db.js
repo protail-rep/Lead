@@ -102,6 +102,8 @@ async function initDb() {
       name TEXT NOT NULL,
       code TEXT NOT NULL UNIQUE,
       whatsapp_group_id TEXT DEFAULT '',
+      timings TEXT DEFAULT '10:30 AM – 9:00 PM',
+      location_url TEXT DEFAULT '',
       active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL
     );
@@ -172,6 +174,10 @@ async function initDb() {
     );
   `);
 
+  await ensureColumns('stores', [
+    ['timings', "TEXT DEFAULT '10:30 AM – 9:00 PM'"],
+    ['location_url', "TEXT DEFAULT ''"],
+  ]);
   await ensureColumns('users', [
     ['password_hash', "TEXT DEFAULT ''"],
     ['plain_password', "TEXT DEFAULT ''"],

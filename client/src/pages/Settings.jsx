@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api, formatDateTime, DEFAULT_WA_TEMPLATES, DEFAULT_PRODUCT_CATEGORIES } from '../api';
-import { Eye, EyeOff, X, Plus, Download, CheckCircle2 } from 'lucide-react';
+import { Eye, EyeOff, X, Plus, Download, CheckCircle2, Pencil } from 'lucide-react';
 
 export default function Settings() {
   const [loading, setLoading] = useState(true);
@@ -16,6 +16,9 @@ export default function Settings() {
   const [templates, setTemplates] = useState(DEFAULT_WA_TEMPLATES);
   const [newTplName, setNewTplName] = useState('');
   const [newTplBody, setNewTplBody] = useState('');
+  const [editingTplIdx, setEditingTplIdx] = useState(null);
+  const [editTplName, setEditTplName] = useState('');
+  const [editTplBody, setEditTplBody] = useState('');
 
   const [sources, setSources] = useState([]);
   const [newSource, setNewSource] = useState('');
@@ -326,7 +329,9 @@ export default function Settings() {
               <span className="font-mono">{'{greeting}'}</span>,{' '}
               <span className="font-mono">{'{sender}'}</span>,{' '}
               <span className="font-mono">{'{store}'}</span>,{' '}
-              <span className="font-mono">{'{product}'}</span>
+              <span className="font-mono">{'{product}'}</span>,{' '}
+              <span className="font-mono">{'{timings}'}</span>,{' '}
+              <span className="font-mono">{'{location}'}</span>
             </p>
           </div>
           <button
@@ -342,19 +347,78 @@ export default function Settings() {
           {templates.map((t, idx) => (
             <div
               key={idx}
-              className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 flex items-start justify-between gap-3"
+              className="rounded-lg border border-slate-200 bg-slate-50/70 p-3"
             >
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-slate-800">{t.name}</div>
-                <div className="text-xs text-slate-600 mt-0.5">{t.body}</div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setTemplates(templates.filter((_, i) => i !== idx))}
-                className="text-slate-400 hover:text-rose-600 shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              {editingTplIdx === idx ? (
+                <div className="space-y-2">
+                  <input
+                    type="text"
+                    value={editTplName}
+                    onChange={(e) => setEditTplName(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold focus:border-[#C40030] focus:outline-none"
+                  />
+                  <textarea
+                    rows={3}
+                    value={editTplBody}
+                    onChange={(e) => setEditTplBody(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-[#C40030] focus:outline-none"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingTplIdx(null)}
+                      className="px-3 py-1 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-600"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!editTplName.trim() || !editTplBody.trim()) return;
+                        const next = templates.map((item, i) =>
+                          i === idx
+                            ? { name: editTplName.trim(), body: editTplBody.trim() }
+                            : item
+                        );
+                        setTemplates(next);
+                        setEditingTplIdx(null);
+                      }}
+                      className="px-3 py-1 rounded-md bg-[#C40030] text-white text-xs font-semibold"
+                    >
+                      Update
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-800">{t.name}</div>
+                    <div className="text-xs text-slate-600 mt-0.5">{t.body}</div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingTplIdx(idx);
+                        setEditTplName(t.name);
+                        setEditTplBody(t.body);
+                      }}
+                      className="p-1 text-slate-400 hover:text-slate-800"
+                      title="Edit template"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTemplates(templates.filter((_, i) => i !== idx))}
+                      className="p-1 text-slate-400 hover:text-rose-600"
+                      title="Delete template"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           ))}
         </div>

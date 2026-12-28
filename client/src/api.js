@@ -113,7 +113,7 @@ export const DEFAULT_WA_TEMPLATES = [
   },
   {
     name: 'Store Visit & Timings',
-    body: 'Hello {name}, {greeting}! We would love to welcome you to Protail LG Best Shop ({store}) for a live demo of the {product}. Our store is open 10:30 AM – 9:00 PM. Let me know when you plan to visit!',
+    body: 'Hello {name}, {greeting}! We would love to welcome you to Protail LG Best Shop ({store}) for a live demo of the {product}. Our store is open {timings}.{location} Let me know when you plan to visit!',
   },
   {
     name: 'Offer & EMI Info',
@@ -126,12 +126,15 @@ export const DEFAULT_WA_TEMPLATES = [
 ];
 
 export function renderWaTemplate(templateBody, vars) {
+  const loc = vars.location ? ` Location: ${vars.location}` : '';
   return String(templateBody || '')
     .replace(/\{name\}/gi, vars.name || 'there')
     .replace(/\{greeting\}/gi, vars.greeting || 'Good day')
     .replace(/\{sender\}/gi, vars.sender || 'our team')
     .replace(/\{store\}/gi, vars.store || 'Protail')
-    .replace(/\{product\}/gi, vars.product || 'product');
+    .replace(/\{product\}/gi, vars.product || 'product')
+    .replace(/\{timings\}/gi, vars.timings || '10:30 AM – 9:00 PM')
+    .replace(/\{location\}/gi, loc);
 }
 
 export const LOSS_REASONS = [

@@ -586,7 +586,7 @@ app.post('/api/leads', requireAuth, asyncHandler(async (req, res) => {
 
 app.get('/api/leads/:id', requireAuth, asyncHandler(async (req, res) => {
   const lead = await db.get(
-    `SELECT l.*, s.name as store_name, s.code as store_code, u.name as owner_name
+    `SELECT l.*, s.name as store_name, s.code as store_code, s.timings as store_timings, s.location_url as store_location, u.name as owner_name
      FROM leads l
      LEFT JOIN stores s ON l.store_id = s.id
      LEFT JOIN users u ON l.assigned_to = u.id
@@ -1213,17 +1213,19 @@ app.get('/api/stores', requireAuth, asyncHandler(async (req, res) => {
 }));
 
 app.post('/api/stores', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
-  const { name, code, whatsapp_group_id = '', active = true } = req.body || {};
+  const { name, code, whatsapp_group_id = '', timings = '10:30 AM – 9:00 PM', location_url = '', active = true } = req.body || {};
   if (!name || !code) return res.status(400).json({ detail: 'Name and code are required.' });
   const id = genId('store');
   const now = new Date().toISOString();
   try {
     await db.run(
-      'INSERT INTO stores (id, name, code, whatsapp_group_id, active, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO stores (id, name, code, whatsapp_group_id, timings, location_url, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       id,
       name.trim(),
       code.trim(),
       whatsapp_group_id.trim(),
+      String(timings || '10:30 AM – 9:00 PM').trim(),
+      String(location_url || '').trim(),
       active ? 1 : 0,
       now
     );
@@ -1237,13 +1239,15 @@ app.post('/api/stores', requireAuth, requireSuperAdmin, asyncHandler(async (req,
 app.patch('/api/stores/:id', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
   const existing = await db.get('SELECT * FROM stores WHERE id = ?', req.params.id);
   if (!existing) return res.status(404).json({ detail: 'Store not found' });
-  const { name, code, whatsapp_group_id, active } = req.body || {};
+  const { name, code, whatsapp_group_id, timings, location_url, active } = req.body || {};
   try {
     await db.run(
-      'UPDATE stores SET name = ?, code = ?, whatsapp_group_id = ?, active = ? WHERE id = ?',
+      'UPDATE stores SET name = ?, code = ?, whatsapp_group_id = ?, timings = ?, location_url = ?, active = ? WHERE id = ?',
       name !== undefined ? name.trim() : existing.name,
       code !== undefined ? code.trim() : existing.code,
       whatsapp_group_id !== undefined ? whatsapp_group_id.trim() : existing.whatsapp_group_id,
+      timings !== undefined ? String(timings).trim() : (existing.timings || '10:30 AM – 9:00 PM'),
+      location_url !== undefined ? String(location_url).trim() : (existing.location_url || ''),
       active !== undefined ? (active ? 1 : 0) : existing.active,
       existing.id
     );

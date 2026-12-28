@@ -8,7 +8,14 @@ export default function Stores() {
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState({ name: '', code: '', whatsapp_group_id: '', active: true });
+  const [form, setForm] = useState({
+    name: '',
+    code: '',
+    whatsapp_group_id: '',
+    timings: '10:30 AM – 9:00 PM',
+    location_url: '',
+    active: true,
+  });
   const [error, setError] = useState('');
   const navigate = useNavigate();
 
@@ -23,7 +30,14 @@ export default function Stores() {
 
   function openNew() {
     setEditing(null);
-    setForm({ name: '', code: '', whatsapp_group_id: '', active: true });
+    setForm({
+      name: '',
+      code: '',
+      whatsapp_group_id: '',
+      timings: '10:30 AM – 9:00 PM',
+      location_url: '',
+      active: true,
+    });
     setError('');
     setModalOpen(true);
   }
@@ -34,6 +48,8 @@ export default function Stores() {
       name: s.name,
       code: s.code,
       whatsapp_group_id: s.whatsapp_group_id || '',
+      timings: s.timings || '10:30 AM – 9:00 PM',
+      location_url: s.location_url || '',
       active: s.active,
     });
     setError('');
@@ -105,6 +121,7 @@ export default function Stores() {
               <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 <th className="text-left px-5 py-3">Name</th>
                 <th className="text-left px-5 py-3">Code</th>
+                <th className="text-left px-5 py-3">Timings &amp; Location</th>
                 <th className="text-left px-5 py-3">WhatsApp Group</th>
                 <th className="text-left px-5 py-3">Status</th>
                 <th className="text-right px-5 py-3">Actions</th>
@@ -113,7 +130,7 @@ export default function Stores() {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="px-5 py-8 text-center text-slate-400">
+                  <td colSpan={6} className="px-5 py-8 text-center text-slate-400">
                     Loading stores…
                   </td>
                 </tr>
@@ -122,6 +139,14 @@ export default function Stores() {
                   <tr key={s.id} className="hover:bg-slate-50/60">
                     <td className="px-5 py-3.5 font-semibold text-slate-900">{s.name}</td>
                     <td className="px-5 py-3.5 font-mono text-xs text-slate-600">{s.code}</td>
+                    <td className="px-5 py-3.5 text-xs text-slate-600">
+                      <div>{s.timings || '10:30 AM – 9:00 PM'}</div>
+                      {s.location_url && (
+                        <div className="text-[11px] text-slate-400 truncate max-w-[200px]">
+                          {s.location_url}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-5 py-3.5 font-mono text-xs text-slate-500">
                       {s.whatsapp_group_id || '—'}
                     </td>
@@ -206,6 +231,32 @@ export default function Stores() {
                   value={form.code}
                   onChange={(e) => setForm({ ...form, code: e.target.value })}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono focus:border-[#C40030] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Operating Timings
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. 10:30 AM – 9:00 PM (Mon–Sun)"
+                  value={form.timings}
+                  onChange={(e) => setForm({ ...form, timings: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#C40030] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Store Location / Google Maps Link
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. https://maps.google.com/?q=... or Store Address"
+                  value={form.location_url}
+                  onChange={(e) => setForm({ ...form, location_url: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#C40030] focus:outline-none"
                 />
               </div>
 

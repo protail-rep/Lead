@@ -204,6 +204,8 @@ export default function LeadDetail({ user }) {
     sender: senderName,
     store: lead.store_name || 'Protail',
     product: lead.product,
+    timings: lead.store_timings || '10:30 AM – 9:00 PM',
+    location: lead.store_location || '',
   });
   const waUrl = getWhatsAppUrl(lead.customer_mobile, waMessage);
 
