@@ -624,6 +624,23 @@ app.patch('/api/leads/:id', requireAuth, asyncHandler(async (req, res) => {
   }
 
   const now = new Date().toISOString();
+  let nextCreatedAt = existing.created_at;
+  let nextCreatedAtEdited = existing.created_at_edited ? 1 : 0;
+  let createdDateChanged = false;
+
+  if (fields.created_at !== undefined && fields.created_at !== existing.created_at) {
+    if (existing.created_at_edited) {
+      return res.status(403).json({ detail: 'Original lead date can only be changed once.' });
+    }
+    const parsed = new Date(fields.created_at);
+    if (isNaN(parsed.getTime())) {
+      return res.status(400).json({ detail: 'Invalid lead date.' });
+    }
+    nextCreatedAt = parsed.toISOString();
+    nextCreatedAtEdited = 1;
+    createdDateChanged = true;
+  }
+
   await db.run(
     `UPDATE leads SET
       customer_name = ?,
@@ -637,6 +654,8 @@ app.patch('/api/leads/:id', requireAuth, asyncHandler(async (req, res) => {
       reminder_date = ?,
       remarks = ?,
       loss_reason = ?,
+      created_at = ?,
+      created_at_edited = ?,
       updated_at = ?
      WHERE id = ?`,
     fields.customer_name !== undefined ? fields.customer_name : existing.customer_name,
@@ -654,9 +673,23 @@ app.patch('/api/leads/:id', requireAuth, asyncHandler(async (req, res) => {
     fields.reminder_date !== undefined ? fields.reminder_date : existing.reminder_date,
     fields.remarks !== undefined ? fields.remarks : existing.remarks,
     nextLossReason,
+    nextCreatedAt,
+    nextCreatedAtEdited,
     now,
     existing.id
   );
+
+  if (createdDateChanged) {
+    await db.run(
+      'INSERT INTO lead_notes (id, lead_id, author_name, author_email, content, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      genId('note'),
+      existing.id,
+      req.user.name,
+      req.user.email,
+      `[Original Lead Date Updated] Changed from ${new Date(existing.created_at).toLocaleDateString('en-IN')} to ${new Date(nextCreatedAt).toLocaleDateString('en-IN')}.`,
+      now
+    );
+  }
 
   if (
     fields.status !== undefined &&

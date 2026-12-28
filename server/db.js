@@ -192,6 +192,7 @@ async function initDb() {
     ['sm_reviewed_by', "TEXT DEFAULT ''"],
     ['sm_reviewed_at', "TEXT DEFAULT ''"],
     ['loss_reason', "TEXT DEFAULT ''"],
+    ['created_at_edited', 'INTEGER NOT NULL DEFAULT 0'],
   ]);
 
   const row = await db.get('SELECT COUNT(*) as c FROM stores');

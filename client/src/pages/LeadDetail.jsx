@@ -38,6 +38,8 @@ export default function LeadDetail({ user }) {
   const [pendingStatus, setPendingStatus] = useState('');
   const [lossReason, setLossReason] = useState(LOSS_REASONS[0]);
   const [customLossReason, setCustomLossReason] = useState('');
+  const [origDate, setOrigDate] = useState('');
+  const [origDateError, setOrigDateError] = useState('');
 
   useEffect(() => {
     Promise.all([api(`/api/leads/${id}`), api('/api/stores'), api('/api/users')])
@@ -59,6 +61,7 @@ export default function LeadDetail({ user }) {
           l.sm_review_status || (l.status === 'OPEN' ? 'Intervention Needed' : 'Reviewed')
         );
         setSmReviewRemarks(l.sm_review_remarks || '');
+        setOrigDate(l.created_at ? new Date(l.created_at).toISOString().slice(0, 10) : '');
       })
       .finally(() => setLoading(false));
   }, [id]);
@@ -72,6 +75,7 @@ export default function LeadDetail({ user }) {
     setReminder(updated.reminder_date || '');
     setSelectedStore(updated.store_id || '');
     setAssignedTo(updated.assigned_to || '');
+    setOrigDate(updated.created_at ? new Date(updated.created_at).toISOString().slice(0, 10) : '');
   }
 
   async function handleAddNote(e) {
@@ -656,6 +660,51 @@ export default function LeadDetail({ user }) {
             >
               Save
             </button>
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-2.5">
+            <div className="text-[11px] font-bold tracking-wider uppercase text-slate-500">
+              Original Lead Date
+            </div>
+            {lead.created_at_edited ? (
+              <div className="text-xs text-slate-500">
+                <div className="font-semibold text-slate-800">{formatDateTime(lead.created_at)}</div>
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Already edited once and now locked.
+                </p>
+              </div>
+            ) : (
+              <>
+                {origDateError && (
+                  <div className="text-xs text-rose-600">{origDateError}</div>
+                )}
+                <input
+                  type="date"
+                  value={origDate}
+                  onChange={(e) => setOrigDate(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#C40030] focus:outline-none"
+                />
+                <p className="text-[11px] text-slate-400">
+                  One-time edit only. Once saved, it cannot be changed again.
+                </p>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!origDate) return;
+                    if (!window.confirm('Change original lead date? This can only be done ONCE.')) return;
+                    setOrigDateError('');
+                    try {
+                      await patchLead({ created_at: `${origDate}T12:00:00.000Z` });
+                    } catch (err) {
+                      setOrigDateError(err.message);
+                    }
+                  }}
+                  className="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
+                >
+                  Save Original Date
+                </button>
+              </>
+            )}
           </div>
 
           <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-2.5">
