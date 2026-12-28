@@ -176,6 +176,7 @@ async function initDb() {
     ['password_hash', "TEXT DEFAULT ''"],
     ['plain_password', "TEXT DEFAULT ''"],
   ]);
+  await ensureColumns('lead_notes', [['edited_at', "TEXT DEFAULT ''"]]);
   await ensureColumns('leads', [
     ['review_status', "TEXT DEFAULT ''"],
     ['review_remarks', "TEXT DEFAULT ''"],

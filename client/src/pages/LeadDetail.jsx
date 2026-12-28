@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, formatINR, formatDateTime, isSameLocalDay, formatRespectfulName, getWhatsAppUrl, formatPhoneForDial, LOSS_REASONS, PRIORITIES, DEFAULT_WA_TEMPLATES, renderWaTemplate } from '../api';
 import StatusBadge, { PriorityBadge } from '../components/StatusBadge';
-import { ArrowLeft, Phone, MessageCircle, Trash2, CheckCircle2, X } from 'lucide-react';
+import { ArrowLeft, Phone, MessageCircle, Trash2, CheckCircle2, X, Pencil } from 'lucide-react';
 
 export default function LeadDetail({ user }) {
   const canDeleteLead = user?.role === 'Super Admin';
@@ -42,6 +42,9 @@ export default function LeadDetail({ user }) {
   const [origDateError, setOrigDateError] = useState('');
   const [waTemplates, setWaTemplates] = useState(DEFAULT_WA_TEMPLATES);
   const [selectedTplIdx, setSelectedTplIdx] = useState(0);
+  const [editingNoteId, setEditingNoteId] = useState(null);
+  const [editingNoteText, setEditingNoteText] = useState('');
+  const [noteEditError, setNoteEditError] = useState('');
 
   useEffect(() => {
     Promise.all([api(`/api/leads/${id}`), api('/api/stores'), api('/api/users'), api('/api/settings')])
@@ -113,6 +116,34 @@ export default function LeadDetail({ user }) {
     } finally {
       setDeleting(false);
     }
+  }
+
+  async function handleSaveNoteEdit(noteId) {
+    if (!editingNoteText.trim()) return;
+    setNoteEditError('');
+    try {
+      const updated = await api(`/api/leads/${id}/notes/${noteId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ content: editingNoteText }),
+      });
+      setLead((prev) => ({
+        ...prev,
+        notes: (prev.notes || []).map((n) => (n.id === noteId ? updated : n)),
+      }));
+      setEditingNoteId(null);
+      setEditingNoteText('');
+    } catch (err) {
+      setNoteEditError(err.message);
+    }
+  }
+
+  function canEditNote(n) {
+    if (!user?.email || (n.author_email || '').toLowerCase() !== user.email.toLowerCase()) {
+      return false;
+    }
+    const c = n.content || '';
+    if (c.startsWith('[') || c === 'Marked as followed up today.') return false;
+    return Date.now() - new Date(n.created_at).getTime() <= 15 * 60 * 1000;
   }
 
   async function handleMarkFollowedUp() {
@@ -370,9 +401,59 @@ export default function LeadDetail({ user }) {
                   <div key={n.id} className="py-3">
                     <div className="flex items-center justify-between text-xs text-slate-400">
                       <span className="font-semibold text-slate-700">{n.author_name}</span>
-                      <span>{formatDateTime(n.created_at)}</span>
+                      <div className="flex items-center gap-2">
+                        <span>
+                          {formatDateTime(n.created_at)}
+                          {n.edited_at ? ' (edited)' : ''}
+                        </span>
+                        {canEditNote(n) && editingNoteId !== n.id && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingNoteId(n.id);
+                              setEditingNoteText(n.content);
+                              setNoteEditError('');
+                            }}
+                            className="inline-flex items-center gap-1 text-slate-500 hover:text-[#C40030] font-semibold"
+                            title="Edit note (available for 15 mins)"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            <span>Edit</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <p className="mt-1 text-sm text-slate-700 whitespace-pre-wrap">{n.content}</p>
+                    {editingNoteId === n.id ? (
+                      <div className="mt-2 space-y-2">
+                        {noteEditError && (
+                          <div className="text-xs text-rose-600">{noteEditError}</div>
+                        )}
+                        <textarea
+                          rows={2}
+                          value={editingNoteText}
+                          onChange={(e) => setEditingNoteText(e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#C40030] focus:outline-none"
+                        />
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingNoteId(null)}
+                            className="px-3 py-1 rounded-md border border-slate-300 text-xs font-semibold text-slate-600"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSaveNoteEdit(n.id)}
+                            className="px-3 py-1 rounded-md bg-[#C40030] text-white text-xs font-semibold"
+                          >
+                            Save
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="mt-1 text-sm text-slate-700 whitespace-pre-wrap">{n.content}</p>
+                    )}
                   </div>
                 ))
               )}

@@ -872,6 +872,41 @@ app.post('/api/leads/:id/notes', requireAuth, asyncHandler(async (req, res) => {
   res.status(201).json(note);
 }));
 
+app.patch('/api/leads/:id/notes/:noteId', requireAuth, asyncHandler(async (req, res) => {
+  const note = await db.get(
+    'SELECT * FROM lead_notes WHERE id = ? AND lead_id = ?',
+    req.params.noteId,
+    req.params.id
+  );
+  if (!note) return res.status(404).json({ detail: 'Note not found' });
+
+  if ((note.author_email || '').toLowerCase() !== (req.user.email || '').toLowerCase()) {
+    return res.status(403).json({ detail: 'Only the author can edit this note.' });
+  }
+  const c = note.content || '';
+  if (c.startsWith('[') || c === 'Marked as followed up today.') {
+    return res.status(403).json({ detail: 'System and review notes cannot be edited.' });
+  }
+  if (Date.now() - new Date(note.created_at).getTime() > 15 * 60 * 1000) {
+    return res.status(403).json({ detail: 'Notes can only be edited within 15 minutes of posting.' });
+  }
+
+  const { content } = req.body || {};
+  if (!content || !String(content).trim()) {
+    return res.status(400).json({ detail: 'Note content is required.' });
+  }
+
+  const now = new Date().toISOString();
+  await db.run(
+    'UPDATE lead_notes SET content = ?, edited_at = ? WHERE id = ?',
+    String(content).trim(),
+    now,
+    note.id
+  );
+  const updated = await db.get('SELECT * FROM lead_notes WHERE id = ?', note.id);
+  res.json(updated);
+}));
+
 app.get('/api/reports/manager-reviews', requireAuth, asyncHandler(async (req, res) => {
   if (!['Super Admin', 'Area Sales Manager'].includes(req.user.role)) {
     return res.status(403).json({ detail: 'Only Super Admins and Area Sales Managers can download this report.' });
