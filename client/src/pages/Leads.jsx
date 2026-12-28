@@ -215,29 +215,31 @@ export default function Leads({ user }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={downloadLeadsCsv}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <Download className="w-4 h-4" />
-            <span>{storeId ? 'Export Store CSV' : 'Export All CSV'}</span>
-          </button>
           {canDownloadReviewReport && (
-            <button
-              onClick={downloadReviewReport}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              <Download className="w-4 h-4" />
-              <span>Review Report</span>
-            </button>
+            <>
+              <button
+                onClick={downloadLeadsCsv}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <Download className="w-4 h-4" />
+                <span>{storeId ? 'Export Store CSV' : 'Export All CSV'}</span>
+              </button>
+              <button
+                onClick={downloadReviewReport}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <Download className="w-4 h-4" />
+                <span>Review Report</span>
+              </button>
+              <button
+                onClick={() => navigate('/leads/import')}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <Upload className="w-4 h-4" />
+                <span>Import CSV</span>
+              </button>
+            </>
           )}
-          <button
-            onClick={() => navigate('/leads/import')}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <Upload className="w-4 h-4" />
-            <span>Import CSV</span>
-          </button>
           <button
             onClick={() => setModalOpen(true)}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#C40030] hover:bg-[#9E0025] text-white text-sm font-semibold transition-colors"

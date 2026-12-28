@@ -58,7 +58,16 @@ export default function App() {
         <Routes>
           <Route path="/dashboard" element={<Dashboard user={user} />} />
           <Route path="/leads" element={<Leads user={user} />} />
-          <Route path="/leads/import" element={<CsvImport type="leads" />} />
+          <Route
+            path="/leads/import"
+            element={
+              ['Super Admin', 'Area Sales Manager'].includes(user.role) ? (
+                <CsvImport type="leads" />
+              ) : (
+                <Navigate to="/leads" replace />
+              )
+            }
+          />
           <Route path="/leads/:id" element={<LeadDetail user={user} />} />
           <Route
             path="/stores"

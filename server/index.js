@@ -395,6 +395,9 @@ app.get('/api/leads', requireAuth, asyncHandler(async (req, res) => {
 }));
 
 app.get('/api/leads/export', requireAuth, asyncHandler(async (req, res) => {
+  if (!['Super Admin', 'Area Sales Manager'].includes(req.user.role)) {
+    return res.status(403).json({ detail: 'Only Super Admins and Area Sales Managers can export leads.' });
+  }
   const { search = '', status = '', store_id = '', aging = '', priority = '', review_status = '', review_scope = '', filter = '', sort = 'newest' } = req.query;
   const orderDir = sort === 'oldest' ? 'ASC' : 'DESC';
   const rawLeads = await db.all(
@@ -1094,6 +1097,9 @@ app.post('/api/leads/:id/review', requireAuth, asyncHandler(async (req, res) => 
 }));
 
 app.post('/api/leads/import', requireAuth, asyncHandler(async (req, res) => {
+  if (!['Super Admin', 'Area Sales Manager'].includes(req.user.role)) {
+    return res.status(403).json({ detail: 'Only Super Admins and Area Sales Managers can import leads.' });
+  }
   const { rows } = req.body || {};
   if (!Array.isArray(rows)) return res.status(400).json({ detail: 'rows array required' });
 
