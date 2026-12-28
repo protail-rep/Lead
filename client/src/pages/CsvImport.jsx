@@ -20,6 +20,7 @@ const CONFIGS = {
       'assigned_executive_email',
       'status',
       'reminder_date',
+      'created_at',
     ],
     sample: [
       'Amit Sharma',
@@ -32,6 +33,7 @@ const CONFIGS = {
       'sales.andheri@protail.local',
       'OPEN',
       '',
+      '2026-11-15',
     ],
   },
   stores: {

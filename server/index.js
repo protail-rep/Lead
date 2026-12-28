@@ -936,6 +936,24 @@ app.post('/api/leads/import', requireAuth, asyncHandler(async (req, res) => {
   let skipped = 0;
   const now = new Date().toISOString();
 
+  const parseImportDate = (raw) => {
+    const s = String(raw || '').trim();
+    if (!s) return now;
+    // Match DD/MM/YYYY or DD-MM-YYYY (with optional time)
+    const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
+    if (dmy) {
+      const day = Number(dmy[1]);
+      const month = Number(dmy[2]);
+      const year = Number(dmy[3]);
+      const hour = dmy[4] !== undefined ? Number(dmy[4]) : 12;
+      const min = dmy[5] !== undefined ? Number(dmy[5]) : 0;
+      const d = new Date(year, month - 1, day, hour, min, 0);
+      if (!isNaN(d.getTime())) return d.toISOString();
+    }
+    const parsed = new Date(s);
+    return !isNaN(parsed.getTime()) ? parsed.toISOString() : now;
+  };
+
   for (const r of rows) {
     if (!r.customer_mobile || !r.product) {
       skipped++;
@@ -955,6 +973,7 @@ app.post('/api/leads/import', requireAuth, asyncHandler(async (req, res) => {
     const assigned = r.assigned_executive_email
       ? usersByEmail.get(String(r.assigned_executive_email).toLowerCase()) || ''
       : '';
+    const leadCreatedAt = parseImportDate(r.created_at || r.lead_date || r.date);
     await db.run(
       `INSERT INTO leads (
         id, customer_name, customer_mobile, product, source, status,
@@ -971,8 +990,8 @@ app.post('/api/leads/import', requireAuth, asyncHandler(async (req, res) => {
       r.approx_value ? Number(r.approx_value) : null,
       r.reminder_date || '',
       r.remarks || '',
-      now,
-      now
+      leadCreatedAt,
+      leadCreatedAt
     );
     imported++;
   }
