@@ -521,7 +521,9 @@ app.post('/api/leads', requireAuth, asyncHandler(async (req, res) => {
   } = req.body || {};
 
   const targetStoreId =
-    req.user.role === 'Sales Executive' && req.user.store_id ? req.user.store_id : store_id;
+    ['Sales Executive', 'Store Manager'].includes(req.user.role) && req.user.store_id
+      ? req.user.store_id
+      : store_id;
 
   if (!customer_mobile || !product || !targetStoreId) {
     return res.status(400).json({ detail: 'Mobile, product, and store are required.' });
@@ -1204,7 +1206,7 @@ app.post('/api/leads/import', requireAuth, asyncHandler(async (req, res) => {
 // --- STORES ---
 app.get('/api/stores', requireAuth, asyncHandler(async (req, res) => {
   let stores = await db.all('SELECT * FROM stores ORDER BY created_at ASC');
-  if (req.user.role === 'Sales Executive' && req.user.store_id) {
+  if (['Sales Executive', 'Store Manager'].includes(req.user.role) && req.user.store_id) {
     stores = stores.filter((s) => s.id === req.user.store_id);
   }
   res.json(stores.map((s) => ({ ...s, active: Boolean(s.active) })));
@@ -1451,7 +1453,7 @@ app.get('/api/settings', requireAuth, asyncHandler(async (req, res) => {
 
 app.put('/api/settings/:key', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
   const { key } = req.params;
-  const allowed = ['whatsapp_api', 'whatsapp_digest', 'whatsapp_templates', 'lead_sources', 'product_types', 'backups', 'google_sheets'];
+  const allowed = ['whatsapp_api', 'whatsapp_digest', 'whatsapp_templates', 'lead_sources', 'product_types', 'product_categories', 'backups', 'google_sheets'];
   if (!allowed.includes(key)) return res.status(400).json({ detail: 'Invalid settings key' });
   await db.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', key, JSON.stringify(req.body));
   res.json(req.body);

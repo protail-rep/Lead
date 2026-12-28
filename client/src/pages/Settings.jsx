@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api, formatDateTime, DEFAULT_WA_TEMPLATES } from '../api';
+import { api, formatDateTime, DEFAULT_WA_TEMPLATES, DEFAULT_PRODUCT_CATEGORIES } from '../api';
 import { Eye, EyeOff, X, Plus, Download, CheckCircle2 } from 'lucide-react';
 
 export default function Settings() {
@@ -22,6 +22,10 @@ export default function Settings() {
 
   const [products, setProducts] = useState([]);
   const [newProduct, setNewProduct] = useState('');
+  const [prodCategories, setProdCategories] = useState(DEFAULT_PRODUCT_CATEGORIES);
+  const [newCatName, setNewCatName] = useState('');
+  const [newSubName, setNewSubName] = useState('');
+  const [selectedCat, setSelectedCat] = useState(Object.keys(DEFAULT_PRODUCT_CATEGORIES)[0]);
 
   const [backups, setBackups] = useState({
     scheduled: true,
@@ -49,6 +53,10 @@ export default function Settings() {
         }
         if (data.lead_sources) setSources(data.lead_sources);
         if (data.product_types) setProducts(data.product_types);
+        if (data.product_categories && Object.keys(data.product_categories).length > 0) {
+          setProdCategories(data.product_categories);
+          setSelectedCat(Object.keys(data.product_categories)[0]);
+        }
         if (data.backups) setBackups(data.backups);
         if (data.google_sheets) setSheets(data.google_sheets);
         if (data.backup_history) setBackupHistory(data.backup_history);
@@ -436,6 +444,139 @@ export default function Settings() {
             className="px-4 py-2 rounded-lg bg-[#C40030] hover:bg-[#9E0025] text-white text-xs font-semibold"
           >
             Save sources
+          </button>
+        </div>
+      </section>
+
+      {/* Product Categories (Main & Subcategory) */}
+      <section className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-[11px] font-semibold tracking-wider uppercase text-[#C40030]">
+              Catalogue
+            </div>
+            <h2 className="font-display text-lg font-bold text-slate-900">
+              Product Categories &amp; Subcategories
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => saveKey('product_categories', prodCategories, 'Product categories')}
+            className="px-4 py-2 rounded-lg bg-[#C40030] hover:bg-[#9E0025] text-white text-xs font-semibold"
+          >
+            Save categories
+          </button>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {Object.keys(prodCategories).map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setSelectedCat(cat)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                selectedCat === cat
+                  ? 'bg-[#C40030] text-white border-[#C40030]'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              {cat} ({(prodCategories[cat] || []).length})
+            </button>
+          ))}
+        </div>
+
+        {selectedCat && prodCategories[selectedCat] && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-800">
+                Subcategories under &ldquo;{selectedCat}&rdquo;
+              </span>
+              {Object.keys(prodCategories).length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = { ...prodCategories };
+                    delete next[selectedCat];
+                    setProdCategories(next);
+                    setSelectedCat(Object.keys(next)[0]);
+                  }}
+                  className="text-xs text-rose-600 hover:underline font-semibold"
+                >
+                  Delete category
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {prodCategories[selectedCat].map((sub) => (
+                <span
+                  key={sub}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-slate-200 text-xs font-medium text-slate-700"
+                >
+                  <span>{sub}</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setProdCategories({
+                        ...prodCategories,
+                        [selectedCat]: prodCategories[selectedCat].filter((s) => s !== sub),
+                      })
+                    }
+                    className="text-slate-400 hover:text-rose-600"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </span>
+              ))}
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                placeholder={`Add subcategory to ${selectedCat}…`}
+                value={newSubName}
+                onChange={(e) => setNewSubName(e.target.value)}
+                className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-[#C40030] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const s = newSubName.trim();
+                  if (!s || prodCategories[selectedCat].includes(s)) return;
+                  setProdCategories({
+                    ...prodCategories,
+                    [selectedCat]: [...prodCategories[selectedCat], s],
+                  });
+                  setNewSubName('');
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add subcategory</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="flex gap-2 pt-2 border-t border-slate-100">
+          <input
+            type="text"
+            placeholder="New main category (e.g. Water Purifier)…"
+            value={newCatName}
+            onChange={(e) => setNewCatName(e.target.value)}
+            className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#C40030] focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              const c = newCatName.trim();
+              if (!c || prodCategories[c]) return;
+              setProdCategories({ ...prodCategories, [c]: [c] });
+              setSelectedCat(c);
+              setNewCatName('');
+            }}
+            className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add category</span>
           </button>
         </div>
       </section>

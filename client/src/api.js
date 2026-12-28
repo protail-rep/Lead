@@ -94,6 +94,18 @@ export function formatRespectfulName(name) {
 
 export const PRIORITIES = ['Hot', 'Warm', 'Cold'];
 
+export const DEFAULT_PRODUCT_CATEGORIES = {
+  Television: ['OLED TV', 'QNED TV', 'NANO TV', 'LED TV'],
+  Refrigerator: ['SideBySide', 'Double Door', 'Single Door', 'Bottom Freezer'],
+  'Air Conditioner': ['Split AC', 'Cassette AC', 'Window AC'],
+  'Washing Machine': ['Front Load', 'Top Load', 'Washer Dryer'],
+  Microwave: ['Convection', 'Solo', 'Grill'],
+  Dishwasher: ['Standard Dishwasher'],
+  Audio: ['Soundbar', 'Party Speaker', 'AUDIO'],
+  Monitor: ['Gaming Monitor', 'Office Monitor'],
+  'Multi Products': ['MULTI PRODUCTS'],
+};
+
 export const DEFAULT_WA_TEMPLATES = [
   {
     name: 'Follow-up Greeting',

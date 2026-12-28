@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { api, getToken, formatINR, formatShortDate, formatDateTime, isOverdue, isSameLocalDay, formatRespectfulName, getWhatsAppUrl, formatPhoneForDial, LOSS_REASONS, PRIORITIES } from '../api';
+import { api, getToken, formatINR, formatShortDate, formatDateTime, isOverdue, isSameLocalDay, formatRespectfulName, getWhatsAppUrl, formatPhoneForDial, LOSS_REASONS, PRIORITIES, DEFAULT_PRODUCT_CATEGORIES } from '../api';
 import StatusBadge, { PriorityBadge } from '../components/StatusBadge';
 import { Plus, Upload, Download, Search, Phone, MessageCircle, X, ArrowUpDown, CheckCircle2 } from 'lucide-react';
 
 export default function Leads({ user }) {
-  const isSalesExec = user?.role === 'Sales Executive';
+  const isStoreScoped = ['Sales Executive', 'Store Manager'].includes(user?.role);
   const canDownloadReviewReport = ['Super Admin', 'Area Sales Manager'].includes(user?.role);
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -13,14 +13,14 @@ export default function Leads({ user }) {
   const [leads, setLeads] = useState([]);
   const [stores, setStores] = useState([]);
   const [users, setUsers] = useState([]);
-  const [products, setProducts] = useState([]);
+  const [productCategories, setProductCategories] = useState(DEFAULT_PRODUCT_CATEGORIES);
   const [sources, setSources] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const [search, setSearch] = useState(searchParams.get('search') || '');
   const [status, setStatus] = useState(searchParams.get('status') || '');
   const [storeId, setStoreId] = useState(
-    isSalesExec && user?.store_id ? user.store_id : searchParams.get('store_id') || ''
+    isStoreScoped && user?.store_id ? user.store_id : searchParams.get('store_id') || ''
   );
   const [aging, setAging] = useState(searchParams.get('aging') || '');
   const [priorityFilter, setPriorityFilter] = useState(searchParams.get('priority') || '');
@@ -33,10 +33,15 @@ export default function Leads({ user }) {
   const [duplicates, setDuplicates] = useState([]);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const defaultCat = Object.keys(DEFAULT_PRODUCT_CATEGORIES)[0];
+  const defaultSub = DEFAULT_PRODUCT_CATEGORIES[defaultCat][0];
+  const [selectedCategory, setSelectedCategory] = useState(defaultCat);
+  const [selectedSubcategory, setSelectedSubcategory] = useState(defaultSub);
+
   const [form, setForm] = useState({
     customer_mobile: '',
     customer_name: '',
-    product: 'OLED TV',
+    product: `${defaultCat} - ${defaultSub}`,
     source: 'Walk-in',
     status: 'OPEN',
     store_id: '',
@@ -53,11 +58,21 @@ export default function Leads({ user }) {
       ([st, us, cfg]) => {
         setStores(st);
         setUsers(us);
-        setProducts(cfg.product_types || ['OLED TV']);
+        const cats =
+          cfg.product_categories && Object.keys(cfg.product_categories).length > 0
+            ? cfg.product_categories
+            : DEFAULT_PRODUCT_CATEGORIES;
+        setProductCategories(cats);
+        const firstCat = Object.keys(cats)[0];
+        const firstSub = cats[firstCat]?.[0] || '';
+        setSelectedCategory(firstCat);
+        setSelectedSubcategory(firstSub);
         setSources(cfg.lead_sources || ['Walk-in']);
-        if (st.length > 0) {
-          setForm((f) => ({ ...f, store_id: st[0].id }));
-        }
+        setForm((f) => ({
+          ...f,
+          product: firstSub ? `${firstCat} - ${firstSub}` : firstCat,
+          store_id: isStoreScoped && user?.store_id ? user.store_id : st[0]?.id || '',
+        }));
       }
     );
   }, []);
@@ -170,13 +185,17 @@ export default function Leads({ user }) {
         body: JSON.stringify(form),
       });
       setModalOpen(false);
+      const firstCat = Object.keys(productCategories)[0];
+      const firstSub = productCategories[firstCat]?.[0] || '';
+      setSelectedCategory(firstCat);
+      setSelectedSubcategory(firstSub);
       setForm({
         customer_mobile: '',
         customer_name: '',
-        product: products[0] || 'OLED TV',
+        product: firstSub ? `${firstCat} - ${firstSub}` : firstCat,
         source: sources[0] || 'Walk-in',
         status: 'OPEN',
-        store_id: stores[0]?.id || '',
+        store_id: isStoreScoped && user?.store_id ? user.store_id : stores[0]?.id || '',
         assigned_to: '',
         approx_value: '',
         reminder_date: '',
@@ -278,11 +297,11 @@ export default function Leads({ user }) {
 
         <select
           value={storeId}
-          disabled={isSalesExec && Boolean(user?.store_id)}
+          disabled={isStoreScoped && Boolean(user?.store_id)}
           onChange={(e) => setStoreId(e.target.value)}
           className="rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white disabled:bg-slate-50 disabled:text-slate-700 focus:border-[#C40030] focus:outline-none"
         >
-          {!(isSalesExec && user?.store_id) && <option value="">All stores</option>}
+          {!(isStoreScoped && user?.store_id) && <option value="">All stores</option>}
           {stores.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
@@ -746,24 +765,62 @@ export default function Leads({ user }) {
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Product *
+                    Product Category *
                   </label>
                   <select
                     required
-                    value={form.product}
-                    onChange={(e) => setForm({ ...form, product: e.target.value })}
+                    value={selectedCategory}
+                    onChange={(e) => {
+                      const cat = e.target.value;
+                      const subs = productCategories[cat] || [];
+                      const firstSub = subs[0] || '';
+                      setSelectedCategory(cat);
+                      setSelectedSubcategory(firstSub);
+                      setForm({
+                        ...form,
+                        product: firstSub ? `${cat} - ${firstSub}` : cat,
+                      });
+                    }}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:border-[#C40030] focus:outline-none"
                   >
-                    {products.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
+                    {Object.keys(productCategories).map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
                       </option>
                     ))}
                   </select>
                 </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Subcategory *
+                  </label>
+                  <select
+                    required
+                    value={selectedSubcategory}
+                    onChange={(e) => {
+                      const sub = e.target.value;
+                      setSelectedSubcategory(sub);
+                      setForm({
+                        ...form,
+                        product: sub ? `${selectedCategory} - ${sub}` : selectedCategory,
+                      });
+                    }}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:border-[#C40030] focus:outline-none"
+                  >
+                    {(productCategories[selectedCategory] || []).map((sub) => (
+                      <option key={sub} value={sub}>
+                        {sub}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -847,7 +904,7 @@ export default function Leads({ user }) {
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Store *</label>
                   <select
                     required
-                    disabled={isSalesExec && Boolean(user?.store_id)}
+                    disabled={isStoreScoped && Boolean(user?.store_id)}
                     value={form.store_id}
                     onChange={(e) => setForm({ ...form, store_id: e.target.value, assigned_to: '' })}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white disabled:bg-slate-100 focus:border-[#C40030] focus:outline-none"
