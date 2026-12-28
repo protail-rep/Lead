@@ -21,6 +21,7 @@ const CONFIGS = {
       'status',
       'reminder_date',
       'created_at',
+      'notes',
     ],
     sample: [
       'Amit Sharma',
@@ -34,6 +35,7 @@ const CONFIGS = {
       'OPEN',
       '',
       '2026-11-15',
+      'Shared brochure on WhatsApp',
     ],
   },
   stores: {

@@ -974,12 +974,13 @@ app.post('/api/leads/import', requireAuth, asyncHandler(async (req, res) => {
       ? usersByEmail.get(String(r.assigned_executive_email).toLowerCase()) || ''
       : '';
     const leadCreatedAt = parseImportDate(r.created_at || r.lead_date || r.date);
+    const leadId = genId('lead');
     await db.run(
       `INSERT INTO leads (
         id, customer_name, customer_mobile, product, source, status,
         store_id, assigned_to, approx_value, reminder_date, remarks, created_at, updated_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      genId('lead'),
+      leadId,
       r.customer_name || '',
       String(r.customer_mobile).trim(),
       r.product,
@@ -993,6 +994,18 @@ app.post('/api/leads/import', requireAuth, asyncHandler(async (req, res) => {
       leadCreatedAt,
       leadCreatedAt
     );
+    const noteText = String(r.notes || r.note || '').trim();
+    if (noteText) {
+      await db.run(
+        'INSERT INTO lead_notes (id, lead_id, author_name, author_email, content, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        genId('note'),
+        leadId,
+        req.user.name,
+        req.user.email,
+        noteText,
+        leadCreatedAt
+      );
+    }
     imported++;
   }
 
