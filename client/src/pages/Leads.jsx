@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { api, getToken, formatINR, formatShortDate, formatDateTime, isOverdue, isSameLocalDay, formatRespectfulName, getWhatsAppUrl, formatPhoneForDial, LOSS_REASONS, PRIORITIES, DEFAULT_PRODUCT_CATEGORIES } from '../api';
+import { api, getToken, formatINR, formatShortDate, formatDateTime, isOverdue, isSameLocalDay, formatRespectfulName, getWhatsAppUrl, formatPhoneForDial, LOSS_REASONS, PRIORITIES, CALL_OUTCOMES, DEFAULT_PRODUCT_CATEGORIES } from '../api';
 import StatusBadge, { PriorityBadge } from '../components/StatusBadge';
 import { Plus, Upload, Download, Search, Phone, MessageCircle, X, ArrowUpDown, CheckCircle2 } from 'lucide-react';
 
@@ -24,6 +24,7 @@ export default function Leads({ user }) {
   );
   const [aging, setAging] = useState(searchParams.get('aging') || '');
   const [priorityFilter, setPriorityFilter] = useState(searchParams.get('priority') || '');
+  const [callStatusFilter, setCallStatusFilter] = useState(searchParams.get('call_status') || '');
   const [reviewStatus, setReviewStatus] = useState(searchParams.get('review_status') || '');
   const [reviewScope, setReviewScope] = useState(searchParams.get('review_scope') || '');
   const [quickFilter, setQuickFilter] = useState(searchParams.get('filter') || '');
@@ -84,6 +85,7 @@ export default function Leads({ user }) {
     if (storeId) params.set('store_id', storeId);
     if (aging) params.set('aging', aging);
     if (priorityFilter) params.set('priority', priorityFilter);
+    if (callStatusFilter) params.set('call_status', callStatusFilter);
     if (reviewStatus) params.set('review_status', reviewStatus);
     if (reviewScope) params.set('review_scope', reviewScope);
     if (quickFilter) params.set('filter', quickFilter);
@@ -94,7 +96,7 @@ export default function Leads({ user }) {
     api(`/api/leads?${params.toString()}`)
       .then(setLeads)
       .finally(() => setLoading(false));
-  }, [search, status, storeId, aging, priorityFilter, reviewStatus, reviewScope, quickFilter, sort]);
+  }, [search, status, storeId, aging, priorityFilter, callStatusFilter, reviewStatus, reviewScope, quickFilter, sort]);
 
   useEffect(() => {
     const digits = (form.customer_mobile || '').replace(/\D/g, '');
@@ -152,6 +154,7 @@ export default function Leads({ user }) {
     if (storeId) params.set('store_id', storeId);
     if (aging) params.set('aging', aging);
     if (priorityFilter) params.set('priority', priorityFilter);
+    if (callStatusFilter) params.set('call_status', callStatusFilter);
     if (reviewStatus) params.set('review_status', reviewStatus);
     if (reviewScope) params.set('review_scope', reviewScope);
     if (quickFilter) params.set('filter', quickFilter);
@@ -270,7 +273,7 @@ export default function Leads({ user }) {
       </div>
 
       {/* Filters */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
+      <div className="bg-white rounded-xl border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
@@ -331,6 +334,19 @@ export default function Leads({ user }) {
           {PRIORITIES.map((p) => (
             <option key={p} value={p}>
               {p}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={callStatusFilter}
+          onChange={(e) => setCallStatusFilter(e.target.value)}
+          className="rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white focus:border-[#C40030] focus:outline-none"
+        >
+          <option value="">All call outcomes</option>
+          {CALL_OUTCOMES.map((c) => (
+            <option key={c} value={c}>
+              {c}
             </option>
           ))}
         </select>
@@ -420,6 +436,11 @@ export default function Leads({ user }) {
                     {l.status === 'OPEN' && !l.last_followed_up_at && (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
                         Unattended
+                      </span>
+                    )}
+                    {l.last_call_status && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                        📞 {l.last_call_status}
                       </span>
                     )}
                     {l.sm_review_status && (
@@ -612,6 +633,11 @@ export default function Leads({ user }) {
                           {l.status === 'OPEN' && !l.last_followed_up_at && (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
                               Unattended
+                            </span>
+                          )}
+                          {l.last_call_status && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                              📞 {l.last_call_status}
                             </span>
                           )}
                           {l.sm_review_status && (

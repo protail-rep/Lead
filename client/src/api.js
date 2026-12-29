@@ -94,6 +94,14 @@ export function formatRespectfulName(name) {
 
 export const PRIORITIES = ['Hot', 'Warm', 'Cold'];
 
+export const CALL_OUTCOMES = [
+  'Connected',
+  'No Answer',
+  'Call Back Later',
+  'Switched Off',
+  'Wrong Number',
+];
+
 export const DEFAULT_PRODUCT_CATEGORIES = {
   Television: ['OLED TV', 'QNED TV', 'NANO TV', 'LED TV'],
   Refrigerator: ['SideBySide', 'Double Door', 'Single Door', 'Bottom Freezer'],

@@ -337,7 +337,7 @@ app.get('/api/leads/check-duplicate', requireAuth, asyncHandler(async (req, res)
 }));
 
 app.get('/api/leads', requireAuth, asyncHandler(async (req, res) => {
-  const { search = '', status = '', store_id = '', aging = '', priority = '', review_status = '', review_scope = '', filter = '', sort = 'newest' } = req.query;
+  const { search = '', status = '', store_id = '', aging = '', priority = '', call_status = '', review_status = '', review_scope = '', filter = '', sort = 'newest' } = req.query;
   const orderDir = sort === 'oldest' ? 'ASC' : 'DESC';
   const rawLeads = await db.all(
     `SELECT l.*, s.name as store_name, s.code as store_code, u.name as owner_name
@@ -371,6 +371,9 @@ app.get('/api/leads', requireAuth, asyncHandler(async (req, res) => {
   if (priority) {
     leads = leads.filter((l) => (l.priority || 'Warm') === priority);
   }
+  if (call_status) {
+    leads = leads.filter((l) => (l.last_call_status || '') === call_status);
+  }
   const scopeField =
     review_scope === 'sm' || (!review_scope && req.user.role === 'Store Manager')
       ? 'sm_review_status'
@@ -398,7 +401,7 @@ app.get('/api/leads/export', requireAuth, asyncHandler(async (req, res) => {
   if (!['Super Admin', 'Area Sales Manager'].includes(req.user.role)) {
     return res.status(403).json({ detail: 'Only Super Admins and Area Sales Managers can export leads.' });
   }
-  const { search = '', status = '', store_id = '', aging = '', priority = '', review_status = '', review_scope = '', filter = '', sort = 'newest' } = req.query;
+  const { search = '', status = '', store_id = '', aging = '', priority = '', call_status = '', review_status = '', review_scope = '', filter = '', sort = 'newest' } = req.query;
   const orderDir = sort === 'oldest' ? 'ASC' : 'DESC';
   const rawLeads = await db.all(
     `SELECT l.*, s.name as store_name, s.code as store_code, u.name as owner_name
@@ -424,6 +427,7 @@ app.get('/api/leads/export', requireAuth, asyncHandler(async (req, res) => {
   if (store_id) leads = leads.filter((l) => l.store_id === store_id);
   if (aging) leads = leads.filter((l) => getAgingBucket(l.created_at) === aging);
   if (priority) leads = leads.filter((l) => (l.priority || 'Warm') === priority);
+  if (call_status) leads = leads.filter((l) => (l.last_call_status || '') === call_status);
 
   const scopeField =
     review_scope === 'sm' || (!review_scope && req.user.role === 'Store Manager')
@@ -454,6 +458,7 @@ app.get('/api/leads/export', requireAuth, asyncHandler(async (req, res) => {
     'Follow-up Date',
     'Last Attended Date',
     'Last Attended By',
+    'Last Call Outcome',
     'Remarks',
     'SM Review Status',
     'SM Remarks',
@@ -487,6 +492,7 @@ app.get('/api/leads/export', requireAuth, asyncHandler(async (req, res) => {
         fmtDate(l.reminder_date),
         fmtDate(l.last_followed_up_at),
         l.last_followed_up_by || '',
+        l.last_call_status || '',
         l.remarks || '',
         l.sm_review_status || '',
         l.sm_review_remarks || '',
@@ -1001,14 +1007,23 @@ app.post('/api/leads/:id/follow-up', requireAuth, asyncHandler(async (req, res) 
   const existing = await db.get('SELECT * FROM leads WHERE id = ?', req.params.id);
   if (!existing) return res.status(404).json({ detail: 'Lead not found' });
 
+  const { call_status = '' } = req.body || {};
+  const cleanCallStatus = String(call_status || '').trim();
+  const nextCallStatus = cleanCallStatus || existing.last_call_status || '';
+
   const now = new Date().toISOString();
   await db.run(
-    'UPDATE leads SET last_followed_up_at = ?, last_followed_up_by = ?, updated_at = ? WHERE id = ?',
+    'UPDATE leads SET last_followed_up_at = ?, last_followed_up_by = ?, last_call_status = ?, updated_at = ? WHERE id = ?',
     now,
     req.user.name,
+    nextCallStatus,
     now,
     existing.id
   );
+
+  const noteMsg = cleanCallStatus
+    ? `[Call Outcome: ${cleanCallStatus}] Marked as followed up today.`
+    : 'Marked as followed up today.';
 
   await db.run(
     'INSERT INTO lead_notes (id, lead_id, author_name, author_email, content, created_at) VALUES (?, ?, ?, ?, ?, ?)',
@@ -1016,7 +1031,7 @@ app.post('/api/leads/:id/follow-up', requireAuth, asyncHandler(async (req, res) 
     existing.id,
     req.user.name,
     req.user.email,
-    'Marked as followed up today.',
+    noteMsg,
     now
   );
 

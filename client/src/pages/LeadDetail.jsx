@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { api, formatINR, formatDateTime, isSameLocalDay, formatRespectfulName, getWhatsAppUrl, formatPhoneForDial, LOSS_REASONS, PRIORITIES, DEFAULT_WA_TEMPLATES, renderWaTemplate } from '../api';
+import { api, formatINR, formatDateTime, isSameLocalDay, formatRespectfulName, getWhatsAppUrl, formatPhoneForDial, LOSS_REASONS, PRIORITIES, CALL_OUTCOMES, DEFAULT_WA_TEMPLATES, renderWaTemplate } from '../api';
 import StatusBadge, { PriorityBadge } from '../components/StatusBadge';
 import { ArrowLeft, Phone, MessageCircle, Trash2, CheckCircle2, X, Pencil } from 'lucide-react';
 
@@ -146,8 +146,11 @@ export default function LeadDetail({ user }) {
     return Date.now() - new Date(n.created_at).getTime() <= 15 * 60 * 1000;
   }
 
-  async function handleMarkFollowedUp() {
-    const updated = await api(`/api/leads/${id}/follow-up`, { method: 'POST' });
+  async function handleMarkFollowedUp(callStatus = '') {
+    const updated = await api(`/api/leads/${id}/follow-up`, {
+      method: 'POST',
+      body: JSON.stringify(callStatus ? { call_status: callStatus } : {}),
+    });
     setLead(updated);
   }
 
@@ -273,7 +276,7 @@ export default function LeadDetail({ user }) {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <a
                 href={`tel:${formatPhoneForDial(lead.customer_mobile)}`}
-                onClick={handleMarkFollowedUp}
+                onClick={() => handleMarkFollowedUp()}
                 className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[#C40030] hover:bg-[#9E0025] text-white text-sm font-semibold transition-colors"
               >
                 <Phone className="w-4 h-4" />
@@ -281,7 +284,7 @@ export default function LeadDetail({ user }) {
               </a>
               <a
                 href={waUrl}
-                onClick={handleMarkFollowedUp}
+                onClick={() => handleMarkFollowedUp()}
                 target="_blank"
                 rel="noreferrer"
                 className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-semibold transition-colors"
@@ -297,13 +300,38 @@ export default function LeadDetail({ user }) {
               ) : (
                 <button
                   type="button"
-                  onClick={handleMarkFollowedUp}
+                  onClick={() => handleMarkFollowedUp()}
                   className="flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-800 text-sm font-semibold transition-colors"
                 >
                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                   <span>Followed Up Today</span>
                 </button>
               )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mr-1">
+                1-Tap Call Outcome:
+              </span>
+              {CALL_OUTCOMES.map((outcome) => {
+                const active = lead.last_call_status === outcome;
+                return (
+                  <button
+                    key={outcome}
+                    type="button"
+                    onClick={() => handleMarkFollowedUp(outcome)}
+                    className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                      active
+                        ? outcome === 'Connected'
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {outcome}
+                  </button>
+                );
+              })}
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 pt-2 border-t border-slate-100 text-sm">
@@ -363,6 +391,12 @@ export default function LeadDetail({ user }) {
                   {lead.last_followed_up_at
                     ? `${formatDateTime(lead.last_followed_up_at)} (${lead.last_followed_up_by})`
                     : 'Not attended yet'}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-400">Last Call Outcome</div>
+                <div className="text-xs font-semibold text-slate-700 mt-0.5">
+                  {lead.last_call_status || '—'}
                 </div>
               </div>
             </div>
