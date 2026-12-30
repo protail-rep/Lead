@@ -509,15 +509,31 @@ app.get('/api/dashboard', requireAuth, asyncHandler(async (req, res) => {
 
   const buckets = ['0-30', '31-60', '61-90', '91-180', '180+'];
   const matrix = buckets.map((bucket) => {
-    const row = { bucket, OPEN: 0, 'LONG TERM': 0, SUCCESS: 0, LOST: 0, DROPPED: 0, total: 0 };
+    const row = {
+      bucket,
+      OPEN: 0,
+      'LONG TERM': 0,
+      SUCCESS: 0,
+      LOST: 0,
+      DROPPED: 0,
+      total: 0,
+      values: { OPEN: 0, 'LONG TERM': 0, SUCCESS: 0, LOST: 0, DROPPED: 0, total: 0 },
+    };
     for (const l of leads) {
       if (getAgingBucket(l.created_at) === bucket) {
-        if (row[l.status] !== undefined) row[l.status]++;
+        const val = Number(l.approx_value) || 0;
+        if (row[l.status] !== undefined) {
+          row[l.status]++;
+          row.values[l.status] += val;
+        }
         row.total++;
+        row.values.total += val;
       }
     }
     return row;
   });
+
+  const grandTotalValue = leads.reduce((sum, l) => sum + (Number(l.approx_value) || 0), 0);
 
   res.json({
     statusSummary,
@@ -531,6 +547,7 @@ app.get('/api/dashboard', requireAuth, asyncHandler(async (req, res) => {
     execLeaderboard,
     matrix,
     grandTotal: leads.length,
+    grandTotalValue,
   });
 }));
 

@@ -400,24 +400,57 @@ export default function Dashboard({ user }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
+              <tr className="bg-slate-50 font-bold text-slate-900 border-b border-slate-200">
+                <td className="px-6 py-3.5">Grand Total</td>
+                {['OPEN', 'LONG TERM', 'SUCCESS', 'LOST', 'DROPPED'].map((st) => {
+                  const cnt = data.statusSummary[st]?.count || 0;
+                  const val = data.statusSummary[st]?.value || 0;
+                  return (
+                    <td key={st} className="px-4 py-3.5 text-center">
+                      <div>{cnt}</div>
+                      {cnt > 0 && val > 0 && (
+                        <div className="mt-0.5 text-[11px] font-semibold text-slate-500">
+                          {formatINR(val)}
+                        </div>
+                      )}
+                    </td>
+                  );
+                })}
+                <td className="px-6 py-3.5 text-right">
+                  <div>{data.grandTotal}</div>
+                  {data.grandTotal > 0 && (data.grandTotalValue || 0) > 0 && (
+                    <div className="mt-0.5 text-[11px] font-semibold text-slate-500">
+                      {formatINR(data.grandTotalValue)}
+                    </div>
+                  )}
+                </td>
+              </tr>
               {data.matrix.map((row) => (
                 <tr key={row.bucket} className="hover:bg-slate-50/70">
                   <td className="px-6 py-3.5 font-medium text-slate-800">{row.bucket} days</td>
-                  {['OPEN', 'LONG TERM', 'SUCCESS', 'LOST', 'DROPPED'].map((st) => (
-                    <td key={st} className="px-4 py-3.5 text-center">
-                      <button
-                        onClick={() => row[st] > 0 && drillDown(row.bucket, st)}
-                        disabled={row[st] === 0}
-                        className={`inline-flex items-center justify-center min-w-[2.25rem] px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
-                          row[st] > 0
-                            ? 'bg-slate-100 hover:bg-[#FFF1F3] hover:text-[#C40030] text-slate-800 cursor-pointer'
-                            : 'text-slate-300 cursor-default'
-                        }`}
-                      >
-                        {row[st]}
-                      </button>
-                    </td>
-                  ))}
+                  {['OPEN', 'LONG TERM', 'SUCCESS', 'LOST', 'DROPPED'].map((st) => {
+                    const cellVal = row.values?.[st] || 0;
+                    return (
+                      <td key={st} className="px-4 py-3.5 text-center">
+                        <button
+                          onClick={() => row[st] > 0 && drillDown(row.bucket, st)}
+                          disabled={row[st] === 0}
+                          className={`inline-flex items-center justify-center min-w-[2.25rem] px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                            row[st] > 0
+                              ? 'bg-slate-100 hover:bg-[#FFF1F3] hover:text-[#C40030] text-slate-800 cursor-pointer'
+                              : 'text-slate-300 cursor-default'
+                          }`}
+                        >
+                          {row[st]}
+                        </button>
+                        {row[st] > 0 && cellVal > 0 && (
+                          <div className="mt-1 text-[11px] font-medium text-slate-500">
+                            {formatINR(cellVal)}
+                          </div>
+                        )}
+                      </td>
+                    );
+                  })}
                   <td className="px-6 py-3.5 text-right font-semibold text-slate-900">
                     <button
                       onClick={() => row.total > 0 && drillDown(row.bucket, '')}
@@ -426,24 +459,14 @@ export default function Dashboard({ user }) {
                     >
                       {row.total}
                     </button>
+                    {row.total > 0 && (row.values?.total || 0) > 0 && (
+                      <div className="mt-0.5 text-[11px] font-medium text-slate-500">
+                        {formatINR(row.values.total)}
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))}
-              <tr className="bg-slate-50 font-bold text-slate-900 border-t border-slate-200">
-                <td className="px-6 py-3.5">Grand Total</td>
-                <td className="px-4 py-3.5 text-center">{data.statusSummary.OPEN?.count || 0}</td>
-                <td className="px-4 py-3.5 text-center">
-                  {data.statusSummary['LONG TERM']?.count || 0}
-                </td>
-                <td className="px-4 py-3.5 text-center">
-                  {data.statusSummary.SUCCESS?.count || 0}
-                </td>
-                <td className="px-4 py-3.5 text-center">{data.statusSummary.LOST?.count || 0}</td>
-                <td className="px-4 py-3.5 text-center">
-                  {data.statusSummary.DROPPED?.count || 0}
-                </td>
-                <td className="px-6 py-3.5 text-right">{data.grandTotal}</td>
-              </tr>
             </tbody>
           </table>
         </div>
