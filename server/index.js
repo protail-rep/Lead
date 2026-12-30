@@ -248,6 +248,39 @@ async function notifyAsmSupportPush(lead, storeName, supportType, supportNote, r
   );
 }
 
+async function notifyStoreAsmResolvedPush(lead, storeName, actionTaken, resolvedBy) {
+  if (!vapidPublicKey) return;
+  const subs = await db.all(
+    `SELECT ps.id, ps.subscription_json
+     FROM push_subscriptions ps
+     JOIN users u ON ps.user_id = u.id
+     WHERE u.active = 1
+       AND u.role IN ('Sales Executive', 'Store Manager')
+       AND u.store_id = ?`,
+    lead.store_id
+  );
+  if (!subs.length) return;
+
+  const payload = JSON.stringify({
+    title: `✅ ASM Action Taken — ${storeName || 'Protail LMS'}`,
+    body: `${lead.customer_name || lead.customer_mobile} (${lead.product}): ${actionTaken} — by ${resolvedBy}`,
+    url: `/leads/${lead.id}`,
+    tag: `asm-resolved-${lead.id}`,
+  });
+
+  await Promise.all(
+    subs.map(async (row) => {
+      try {
+        await webpush.sendNotification(JSON.parse(row.subscription_json), payload);
+      } catch (err) {
+        if (err.statusCode === 404 || err.statusCode === 410) {
+          await db.run('DELETE FROM push_subscriptions WHERE id = ?', row.id);
+        }
+      }
+    })
+  );
+}
+
 app.get('/api/push/public-key', requireAuth, asyncHandler(async (req, res) => {
   if (!vapidPublicKey) await initWebPush();
   res.json({ publicKey: vapidPublicKey });
@@ -610,6 +643,32 @@ app.get('/api/dashboard', requireAuth, asyncHandler(async (req, res) => {
       asm_support_at: l.asm_support_at || '',
     }));
 
+  const sevenDaysAgoMs = Date.now() - 7 * 86400000;
+  const asmSupportResolved = leads
+    .filter(
+      (l) =>
+        l.asm_support_status === 'Resolved' &&
+        l.asm_support_resolved_at &&
+        new Date(l.asm_support_resolved_at).getTime() >= sevenDaysAgoMs
+    )
+    .sort((a, b) =>
+      String(b.asm_support_resolved_at || '').localeCompare(String(a.asm_support_resolved_at || ''))
+    )
+    .map((l) => ({
+      id: l.id,
+      customer_name: l.customer_name,
+      customer_mobile: l.customer_mobile,
+      product: l.product,
+      approx_value: l.approx_value,
+      store_id: l.store_id,
+      store_name: storesMap.get(l.store_id) || '',
+      asm_support_type: l.asm_support_type || 'Support',
+      asm_support_note: l.asm_support_note || '',
+      asm_support_action: l.asm_support_action || '',
+      asm_support_resolved_by: l.asm_support_resolved_by || '',
+      asm_support_resolved_at: l.asm_support_resolved_at || '',
+    }));
+
   res.json({
     statusSummary,
     todaysLeads,
@@ -619,6 +678,7 @@ app.get('/api/dashboard', requireAuth, asyncHandler(async (req, res) => {
     smReviewSummary,
     asmReviewSummary,
     asmSupportRequests,
+    asmSupportResolved,
     storeLeaderboard,
     execLeaderboard,
     matrix,
@@ -1599,6 +1659,9 @@ app.post('/api/leads/:id/asm-support', requireAuth, asyncHandler(async (req, res
       `[ASM Support Resolved] ${cleanAction}`,
       now
     );
+
+    const store = await db.get('SELECT name FROM stores WHERE id = ?', existing.store_id);
+    notifyStoreAsmResolvedPush(existing, store?.name, cleanAction, req.user.name).catch(() => {});
   } else {
     const cleanNote = String(support_note || '').trim();
     if (!cleanNote) {
