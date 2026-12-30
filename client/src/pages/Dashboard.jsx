@@ -994,29 +994,31 @@ export default function Dashboard({ user }) {
             </span>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-slate-50/80 border-b border-slate-200 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  <th className="text-left px-6 py-3 whitespace-nowrap">Date</th>
+          <div className="overflow-auto max-h-[440px]">
+            <table className="w-full text-sm border-separate border-spacing-0">
+              <thead className="sticky top-0 z-20 bg-slate-50">
+                <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="sticky left-0 top-0 z-30 bg-slate-50 border-b border-r border-slate-200 text-left px-6 py-3 whitespace-nowrap">
+                    Date
+                  </th>
                   {dailyReport.stores.map((s) => (
-                    <th key={s.id} className="text-center px-4 py-3 whitespace-nowrap">
+                    <th key={s.id} className="border-b border-slate-200 bg-slate-50 text-center px-4 py-3 whitespace-nowrap">
                       {s.name} (OPEN)
                     </th>
                   ))}
                   {dailyReport.stores.length > 1 && (
-                    <th className="text-center px-5 py-3 whitespace-nowrap text-slate-800">
+                    <th className="border-b border-slate-200 bg-slate-50 text-center px-5 py-3 whitespace-nowrap text-slate-800">
                       All Stores (OPEN)
                     </th>
                   )}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody>
                 {dailyReport.rows.map((row) => {
                   const pad2 = (n) => String(n).padStart(2, '0');
                   return (
-                    <tr key={row.date} className="hover:bg-slate-50/70">
-                      <td className="px-6 py-3 font-semibold text-slate-900 whitespace-nowrap">
+                    <tr key={row.date} className="group hover:bg-slate-50/70">
+                      <td className="sticky left-0 z-10 bg-white group-hover:bg-slate-50 border-b border-r border-slate-200 px-6 py-3 font-semibold text-slate-900 whitespace-nowrap">
                         {row.label}
                       </td>
                       {dailyReport.stores.map((s) => {
