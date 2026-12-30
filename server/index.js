@@ -775,6 +775,16 @@ app.post('/api/leads', requireAuth, asyncHandler(async (req, res) => {
   if (!customer_mobile || !product || !targetStoreId) {
     return res.status(400).json({ detail: 'Mobile, product, and store are required.' });
   }
+  if (['LOST', 'DROPPED'].includes(status)) {
+    if (!String(loss_reason || '').trim()) {
+      return res.status(400).json({ detail: `Reason is required when status is ${status}.` });
+    }
+    if (String(remarks || '').trim().length < 10) {
+      return res.status(400).json({
+        detail: `Detailed remarks (at least 10 characters) are required when marking a lead as ${status}.`,
+      });
+    }
+  }
 
   const id = genId('lead');
   const now = new Date().toISOString();
@@ -878,6 +888,16 @@ app.patch('/api/leads/:id', requireAuth, asyncHandler(async (req, res) => {
   if (fields.status !== undefined) {
     if (['LOST', 'DROPPED'].includes(fields.status)) {
       nextLossReason = fields.loss_reason !== undefined ? String(fields.loss_reason).trim() : nextLossReason;
+      if (fields.status !== existing.status) {
+        if (!nextLossReason) {
+          return res.status(400).json({ detail: `Reason is required when marking a lead as ${fields.status}.` });
+        }
+        if (String(fields.remarks ?? '').trim().length < 10) {
+          return res.status(400).json({
+            detail: `Detailed remarks (at least 10 characters) are required when marking a lead as ${fields.status}.`,
+          });
+        }
+      }
     } else {
       nextLossReason = '';
     }
@@ -966,7 +986,7 @@ app.patch('/api/leads/:id', requireAuth, asyncHandler(async (req, res) => {
       existing.id,
       req.user.name,
       req.user.email,
-      `[${fields.status} Reason] ${nextLossReason}`,
+      `[${fields.status} Reason] ${nextLossReason}${fields.remarks ? ` — ${String(fields.remarks).trim()}` : ''}`,
       now
     );
   }

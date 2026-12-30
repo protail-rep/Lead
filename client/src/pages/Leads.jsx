@@ -1009,9 +1009,22 @@ export default function Leads({ user }) {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Remarks</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  {['LOST', 'DROPPED'].includes(form.status) ? (
+                    <span className="text-rose-700">Detailed Remarks *</span>
+                  ) : (
+                    'Remarks'
+                  )}
+                </label>
                 <textarea
                   rows={3}
+                  required={['LOST', 'DROPPED'].includes(form.status)}
+                  minLength={['LOST', 'DROPPED'].includes(form.status) ? 10 : undefined}
+                  placeholder={
+                    ['LOST', 'DROPPED'].includes(form.status)
+                      ? `Explain in detail why this lead is ${form.status} (min 10 characters)…`
+                      : undefined
+                  }
                   value={form.remarks}
                   onChange={(e) => setForm({ ...form, remarks: e.target.value })}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#C40030] focus:outline-none"
