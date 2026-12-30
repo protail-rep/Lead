@@ -106,7 +106,9 @@ export default function Layout({ user, onLogout, children }) {
     () => localStorage.getItem('protail_sound_alerts') !== 'off'
   );
   const [newLeadAlert, setNewLeadAlert] = useState(null);
+  const [supportAlert, setSupportAlert] = useState(null);
   const lastSeenIdRef = useRef(null);
+  const lastSeenSupportKeyRef = useRef(undefined);
   const stopRingRef = useRef(() => {});
   const appVersionRef = useRef(null);
   const navigate = useNavigate();
@@ -143,22 +145,43 @@ export default function Layout({ user, onLogout, children }) {
   }, []);
 
   useEffect(() => {
+    const onPlayChime = () => {
+      if (!soundEnabled) return;
+      stopRingRef.current();
+      stopRingRef.current = playLeadRingtone(1800);
+    };
+    window.addEventListener('protail:play-chime', onPlayChime);
+    return () => window.removeEventListener('protail:play-chime', onPlayChime);
+  }, [soundEnabled]);
+
+  useEffect(() => {
     let active = true;
     const checkLatest = async () => {
       try {
         const latest = await api('/api/leads/latest');
         if (!active || !latest) return;
-        if (lastSeenIdRef.current === null) {
-          lastSeenIdRef.current = latest.id;
-          return;
+        if (latest.id) {
+          if (lastSeenIdRef.current === null) {
+            lastSeenIdRef.current = latest.id;
+          } else if (latest.id !== lastSeenIdRef.current) {
+            lastSeenIdRef.current = latest.id;
+            if (soundEnabled) {
+              stopRingRef.current();
+              stopRingRef.current = playLeadRingtone(5000);
+            }
+            setNewLeadAlert(latest);
+          }
         }
-        if (latest.id !== lastSeenIdRef.current) {
-          lastSeenIdRef.current = latest.id;
+        const supKey = latest.latestSupportEvent?.key || '';
+        if (lastSeenSupportKeyRef.current === undefined) {
+          lastSeenSupportKeyRef.current = supKey;
+        } else if (supKey && supKey !== lastSeenSupportKeyRef.current) {
+          lastSeenSupportKeyRef.current = supKey;
           if (soundEnabled) {
             stopRingRef.current();
             stopRingRef.current = playLeadRingtone(5000);
           }
-          setNewLeadAlert(latest);
+          setSupportAlert(latest.latestSupportEvent);
         }
       } catch {}
     };
@@ -355,6 +378,62 @@ export default function Layout({ user, onLogout, children }) {
                 onClick={() => {
                   stopRingRef.current();
                   setNewLeadAlert(null);
+                }}
+                className="text-xs text-slate-400 hover:text-white"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {supportAlert && (
+        <div
+          className={`fixed bottom-4 left-4 sm:left-auto ${
+            newLeadAlert ? 'sm:bottom-36' : 'sm:bottom-4'
+          } sm:right-4 z-50 max-w-sm bg-slate-950 text-white rounded-2xl shadow-xl border p-4 flex items-start gap-3 ${
+            supportAlert.kind === 'resolved' ? 'border-emerald-500/60' : 'border-amber-500/60'
+          }`}
+        >
+          <div
+            className={`p-2 rounded-xl text-white shrink-0 ${
+              supportAlert.kind === 'resolved' ? 'bg-emerald-600' : 'bg-amber-600'
+            }`}
+          >
+            <Bell className="w-4 h-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div
+              className={`text-[10px] font-bold uppercase tracking-wider ${
+                supportAlert.kind === 'resolved' ? 'text-emerald-400' : 'text-amber-400'
+              }`}
+            >
+              {supportAlert.kind === 'resolved' ? 'ASM Support Resolved' : 'ASM Support Needed'}
+            </div>
+            <div className="text-sm font-bold truncate mt-0.5">
+              {supportAlert.customer_name || supportAlert.customer_mobile} ·{' '}
+              {supportAlert.store_name || 'Store'}
+            </div>
+            <div className="text-xs text-slate-300 line-clamp-2">
+              {supportAlert.type}: {supportAlert.note}
+            </div>
+            <div className="mt-2 flex items-center gap-3">
+              <button
+                onClick={() => {
+                  stopRingRef.current();
+                  const leadId = supportAlert.id;
+                  setSupportAlert(null);
+                  navigate(`/leads/${leadId}`);
+                }}
+                className="text-xs font-semibold text-emerald-400 hover:underline"
+              >
+                Open lead →
+              </button>
+              <button
+                onClick={() => {
+                  stopRingRef.current();
+                  setSupportAlert(null);
                 }}
                 className="text-xs text-slate-400 hover:text-white"
               >

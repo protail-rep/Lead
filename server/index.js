@@ -698,7 +698,67 @@ app.get('/api/leads/latest', requireAuth, asyncHandler(async (req, res) => {
      LIMIT 20`
   );
   const scoped = scopeLeadsForUser(rows, req.user);
-  res.json(scoped[0] || null);
+  const latestLead = scoped[0] || null;
+
+  let latestSupportEvent = null;
+  if (['Super Admin', 'Area Sales Manager'].includes(req.user.role)) {
+    const reqRow = await db.get(
+      `SELECT l.id, l.customer_name, l.customer_mobile, l.product, l.store_id, s.name as store_name,
+              l.asm_support_type, l.asm_support_note, l.asm_support_by, l.asm_support_at
+       FROM leads l
+       LEFT JOIN stores s ON l.store_id = s.id
+       WHERE COALESCE(l.is_deleted, 0) = 0
+         AND l.asm_support_status = 'Requested'
+       ORDER BY l.asm_support_at DESC
+       LIMIT 1`
+    );
+    if (reqRow && reqRow.asm_support_at) {
+      latestSupportEvent = {
+        key: `req:${reqRow.id}:${reqRow.asm_support_at}`,
+        kind: 'request',
+        id: reqRow.id,
+        customer_name: reqRow.customer_name,
+        customer_mobile: reqRow.customer_mobile,
+        product: reqRow.product,
+        store_name: reqRow.store_name,
+        type: reqRow.asm_support_type,
+        note: reqRow.asm_support_note,
+        actor: reqRow.asm_support_by,
+      };
+    }
+  } else if (req.user.store_id) {
+    const resRow = await db.get(
+      `SELECT l.id, l.customer_name, l.customer_mobile, l.product, l.store_id, s.name as store_name,
+              l.asm_support_type, l.asm_support_action, l.asm_support_resolved_by, l.asm_support_resolved_at
+       FROM leads l
+       LEFT JOIN stores s ON l.store_id = s.id
+       WHERE COALESCE(l.is_deleted, 0) = 0
+         AND l.store_id = ?
+         AND l.asm_support_status = 'Resolved'
+       ORDER BY l.asm_support_resolved_at DESC
+       LIMIT 1`,
+      req.user.store_id
+    );
+    if (resRow && resRow.asm_support_resolved_at) {
+      latestSupportEvent = {
+        key: `res:${resRow.id}:${resRow.asm_support_resolved_at}`,
+        kind: 'resolved',
+        id: resRow.id,
+        customer_name: resRow.customer_name,
+        customer_mobile: resRow.customer_mobile,
+        product: resRow.product,
+        store_name: resRow.store_name,
+        type: resRow.asm_support_type,
+        note: resRow.asm_support_action,
+        actor: resRow.asm_support_resolved_by,
+      };
+    }
+  }
+
+  if (!latestLead) {
+    return res.json(latestSupportEvent ? { id: null, latestSupportEvent } : null);
+  }
+  res.json({ ...latestLead, latestSupportEvent });
 }));
 
 app.get('/api/leads/check-duplicate', requireAuth, asyncHandler(async (req, res) => {

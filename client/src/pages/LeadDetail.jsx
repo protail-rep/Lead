@@ -221,6 +221,7 @@ export default function LeadDetail({ user }) {
       setLead(updated);
       setAsmSupportNote('');
       setShowSupportForm(false);
+      window.dispatchEvent(new CustomEvent('protail:play-chime'));
     } catch (err) {
       setAsmSupportError(err?.message || 'Failed to send request.');
     } finally {
@@ -242,6 +243,7 @@ export default function LeadDetail({ user }) {
       });
       setLead(updated);
       setAsmSupportAction('');
+      window.dispatchEvent(new CustomEvent('protail:play-chime'));
     } catch (err) {
       setAsmSupportError(err?.message || 'Failed to mark resolved.');
     } finally {
