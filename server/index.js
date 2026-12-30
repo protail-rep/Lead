@@ -755,10 +755,38 @@ app.get('/api/leads/latest', requireAuth, asyncHandler(async (req, res) => {
     }
   }
 
-  if (!latestLead) {
-    return res.json(latestSupportEvent ? { id: null, latestSupportEvent } : null);
+  let unattendedOver5m = null;
+  if (['Sales Executive', 'Store Manager'].includes(req.user.role) && req.user.store_id) {
+    const cutoffIso = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    const pendingRows = await db.all(
+      `SELECT l.id, l.customer_name, l.customer_mobile, l.product, l.created_at, s.name as store_name
+       FROM leads l
+       LEFT JOIN stores s ON l.store_id = s.id
+       WHERE COALESCE(l.is_deleted, 0) = 0
+         AND l.store_id = ?
+         AND l.status = 'OPEN'
+         AND COALESCE(l.last_followed_up_at, '') = ''
+         AND l.created_at <= ?
+       ORDER BY l.created_at ASC`,
+      req.user.store_id,
+      cutoffIso
+    );
+    if (pendingRows.length > 0) {
+      const oldest = pendingRows[0];
+      unattendedOver5m = {
+        count: pendingRows.length,
+        oldestId: oldest.id,
+        oldestName: oldest.customer_name || oldest.customer_mobile,
+        oldestProduct: oldest.product,
+        storeName: oldest.store_name || 'Store',
+      };
+    }
   }
-  res.json({ ...latestLead, latestSupportEvent });
+
+  if (!latestLead) {
+    return res.json(latestSupportEvent || unattendedOver5m ? { id: null, latestSupportEvent, unattendedOver5m } : null);
+  }
+  res.json({ ...latestLead, latestSupportEvent, unattendedOver5m });
 }));
 
 app.get('/api/leads/check-duplicate', requireAuth, asyncHandler(async (req, res) => {
@@ -2434,9 +2462,71 @@ setInterval(async () => {
   }
 }, 60000);
 
+async function remindUnattendedStoreLeads() {
+  if (!vapidPublicKey) return;
+  try {
+    const cutoffIso = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    const pending = await db.all(
+      `SELECT l.id, l.customer_name, l.customer_mobile, l.product, l.store_id, l.created_at, s.name as store_name
+       FROM leads l
+       JOIN stores s ON l.store_id = s.id
+       WHERE COALESCE(l.is_deleted, 0) = 0
+         AND s.active = 1
+         AND l.status = 'OPEN'
+         AND COALESCE(l.last_followed_up_at, '') = ''
+         AND l.created_at <= ?
+       ORDER BY l.created_at ASC`,
+      cutoffIso
+    );
+    if (!pending.length) return;
+
+    const byStore = new Map();
+    for (const row of pending) {
+      if (!byStore.has(row.store_id)) byStore.set(row.store_id, []);
+      byStore.get(row.store_id).push(row);
+    }
+
+    for (const [storeId, rows] of byStore.entries()) {
+      const subs = await db.all(
+        `SELECT ps.id, ps.subscription_json
+         FROM push_subscriptions ps
+         JOIN users u ON ps.user_id = u.id
+         WHERE u.active = 1
+           AND u.role IN ('Sales Executive', 'Store Manager')
+           AND u.store_id = ?`,
+        storeId
+      );
+      if (!subs.length) continue;
+
+      const oldest = rows[0];
+      const payload = JSON.stringify({
+        title: `⏰ ${rows.length} Unattended Lead${rows.length > 1 ? 's' : ''} (>5m) — ${oldest.store_name}`,
+        body: `Attend now: ${oldest.customer_name || oldest.customer_mobile} (${oldest.product})`,
+        url: `/leads/${oldest.id}`,
+        tag: `unattended-reminder-${storeId}`,
+      });
+
+      await Promise.all(
+        subs.map(async (sub) => {
+          try {
+            await webpush.sendNotification(JSON.parse(sub.subscription_json), payload);
+          } catch (err) {
+            if (err.statusCode === 404 || err.statusCode === 410) {
+              await db.run('DELETE FROM push_subscriptions WHERE id = ?', sub.id);
+            }
+          }
+        })
+      );
+    }
+  } catch (err) {
+    console.error('Unattended reminder error:', err.message);
+  }
+}
+
 initDb()
   .then(async () => {
     await initWebPush();
+    setInterval(remindUnattendedStoreLeads, 5 * 60 * 1000);
     app.listen(PORT, () => {
       console.log(`Protail LMS API running on http://localhost:${PORT} (${isTurso ? 'Turso' : 'local SQLite'})`);
     });

@@ -107,8 +107,10 @@ export default function Layout({ user, onLogout, children }) {
   );
   const [newLeadAlert, setNewLeadAlert] = useState(null);
   const [supportAlert, setSupportAlert] = useState(null);
+  const [unattendedAlert, setUnattendedAlert] = useState(null);
   const lastSeenIdRef = useRef(null);
   const lastSeenSupportKeyRef = useRef(undefined);
+  const lastUnattendedRingRef = useRef(0);
   const stopRingRef = useRef(() => {});
   const appVersionRef = useRef(null);
   const navigate = useNavigate();
@@ -182,6 +184,21 @@ export default function Layout({ user, onLogout, children }) {
             stopRingRef.current = playLeadRingtone(5000);
           }
           setSupportAlert(latest.latestSupportEvent);
+        }
+
+        const unatt = latest.unattendedOver5m;
+        if (unatt && unatt.count > 0) {
+          setUnattendedAlert(unatt);
+          if (Date.now() - lastUnattendedRingRef.current >= 5 * 60 * 1000) {
+            lastUnattendedRingRef.current = Date.now();
+            if (soundEnabled) {
+              stopRingRef.current();
+              stopRingRef.current = playLeadRingtone(5000);
+            }
+          }
+        } else {
+          setUnattendedAlert(null);
+          lastUnattendedRingRef.current = 0;
         }
       } catch {}
     };
@@ -438,6 +455,47 @@ export default function Layout({ user, onLogout, children }) {
                 className="text-xs text-slate-400 hover:text-white"
               >
                 Dismiss
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {unattendedAlert && (
+        <div className="fixed bottom-4 left-4 z-50 max-w-sm bg-rose-950 text-white rounded-2xl shadow-xl border border-rose-500/70 p-4 flex items-start gap-3">
+          <div className="p-2 rounded-xl bg-rose-600 text-white shrink-0 animate-pulse">
+            <Bell className="w-4 h-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-rose-300">
+              Unattended Lead (&gt;5 mins) · {unattendedAlert.count} pending
+            </div>
+            <div className="text-sm font-bold truncate mt-0.5">
+              {unattendedAlert.oldestName}
+            </div>
+            <div className="text-xs text-rose-100 truncate">
+              {unattendedAlert.oldestProduct} · {unattendedAlert.storeName}
+            </div>
+            <div className="mt-2 flex items-center gap-3">
+              <button
+                onClick={() => {
+                  stopRingRef.current();
+                  const leadId = unattendedAlert.oldestId;
+                  navigate(`/leads/${leadId}`);
+                }}
+                className="text-xs font-semibold text-emerald-300 hover:underline"
+              >
+                Attend now →
+              </button>
+              <button
+                onClick={() => {
+                  stopRingRef.current();
+                  lastUnattendedRingRef.current = Date.now();
+                  setUnattendedAlert(null);
+                }}
+                className="text-xs text-rose-300 hover:text-white"
+              >
+                Snooze 5m
               </button>
             </div>
           </div>
