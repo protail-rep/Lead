@@ -1283,6 +1283,159 @@ app.get('/api/reports/manager-reviews', requireAuth, asyncHandler(async (req, re
   res.send(csvLines.join('\n'));
 }));
 
+app.get('/api/reports/daily-activity', requireAuth, asyncHandler(async (req, res) => {
+  if (!['Super Admin', 'Area Sales Manager', 'Store Manager'].includes(req.user.role)) {
+    return res.status(403).json({ detail: 'Only Managers, ASM, or Super Admin can view this report.' });
+  }
+
+  const days = Math.min(Math.max(parseInt(req.query.days, 10) || 14, 1), 90);
+  const format = String(req.query.format || '').toLowerCase();
+
+  const toIstDay = (iso) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  };
+
+  const formatDDMMYYYY = (ymd) => {
+    const [y, m, d] = ymd.split('-');
+    return `${d}/${m}/${y}`;
+  };
+
+  const todayYmd = toIstDay(new Date().toISOString());
+  const dateList = [];
+  const [ty, tm, td] = todayYmd.split('-').map(Number);
+  const baseUtc = Date.UTC(ty, tm - 1, td);
+  for (let i = 0; i < days; i++) {
+    const dt = new Date(baseUtc - i * 86400000);
+    const y = dt.getUTCFullYear();
+    const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(dt.getUTCDate()).padStart(2, '0');
+    dateList.push(`${y}-${m}-${d}`);
+  }
+  const minDate = dateList[dateList.length - 1];
+
+  let stores = await db.all('SELECT id, name FROM stores ORDER BY name ASC');
+  if (req.user.role === 'Store Manager' && req.user.store_id) {
+    stores = stores.filter((s) => s.id === req.user.store_id);
+  }
+  const storeIds = new Set(stores.map((s) => s.id));
+
+  const allLeads = await db.all(
+    `SELECT id, store_id, status, created_at, updated_at, last_followed_up_at, sm_reviewed_at
+     FROM leads
+     WHERE COALESCE(is_deleted, 0) = 0`
+  );
+  const leads = allLeads.filter((l) => storeIds.has(l.store_id));
+  const leadStoreMap = new Map(leads.map((l) => [l.id, l.store_id]));
+
+  const notes = await db.all(
+    `SELECT lead_id, content, created_at FROM lead_notes`
+  );
+
+  // Map day -> storeId -> Set of lead IDs for follow-ups and SM reviews
+  const execSets = new Map();
+  const smSets = new Map();
+  const ensureSet = (map, day, storeId) => {
+    const key = `${day}|${storeId}`;
+    let set = map.get(key);
+    if (!set) {
+      set = new Set();
+      map.set(key, set);
+    }
+    return set;
+  };
+
+  for (const l of leads) {
+    const fDay = toIstDay(l.last_followed_up_at);
+    if (fDay && fDay >= minDate) {
+      ensureSet(execSets, fDay, l.store_id).add(l.id);
+    }
+    const smDay = toIstDay(l.sm_reviewed_at);
+    if (smDay && smDay >= minDate) {
+      ensureSet(smSets, smDay, l.store_id).add(l.id);
+    }
+  }
+
+  for (const n of notes) {
+    const sId = leadStoreMap.get(n.lead_id);
+    if (!sId) continue;
+    const nDay = toIstDay(n.created_at);
+    if (!nDay || nDay < minDate) continue;
+    const txt = String(n.content || '');
+    if (txt.startsWith('[Store Manager ·')) {
+      ensureSet(smSets, nDay, sId).add(n.lead_id);
+    } else if (
+      !txt.startsWith('[ASM / Admin ·') &&
+      !txt.startsWith('[Original Lead Date Updated]')
+    ) {
+      ensureSet(execSets, nDay, sId).add(n.lead_id);
+    }
+  }
+
+  const rows = dateList.map((ymd) => {
+    const byStore = {};
+    let totalOpen = 0;
+    let totalExec = 0;
+    let totalSm = 0;
+
+    for (const st of stores) {
+      let openCount = 0;
+      for (const l of leads) {
+        if (l.store_id !== st.id) continue;
+        const cDay = toIstDay(l.created_at);
+        if (!cDay || cDay > ymd) continue;
+        if (l.status === 'OPEN') {
+          openCount++;
+        } else {
+          const uDay = toIstDay(l.updated_at);
+          if (uDay && uDay > ymd) openCount++;
+        }
+      }
+      const execCount = (execSets.get(`${ymd}|${st.id}`) || new Set()).size;
+      const smCount = (smSets.get(`${ymd}|${st.id}`) || new Set()).size;
+
+      byStore[st.id] = { open: openCount, followedUp: execCount, smReviewed: smCount };
+      totalOpen += openCount;
+      totalExec += execCount;
+      totalSm += smCount;
+    }
+
+    return {
+      date: ymd,
+      label: formatDDMMYYYY(ymd),
+      byStore,
+      total: { open: totalOpen, followedUp: totalExec, smReviewed: totalSm },
+    };
+  });
+
+  if (format === 'csv') {
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const headers = ['Date', ...stores.map((s) => `${s.name} (OPEN | Exec | SM)`)];
+    if (stores.length > 1) headers.push('All Stores (OPEN | Exec | SM)');
+    const csvLines = [headers.map(esc).join(',')].concat(
+      rows.map((r) => {
+        const cols = [r.label];
+        for (const st of stores) {
+          const c = r.byStore[st.id] || { open: 0, followedUp: 0, smReviewed: 0 };
+          cols.push(`${pad2(c.open)} | ${pad2(c.followedUp)} | ${pad2(c.smReviewed)}`);
+        }
+        if (stores.length > 1) {
+          cols.push(`${pad2(r.total.open)} | ${pad2(r.total.followedUp)} | ${pad2(r.total.smReviewed)}`);
+        }
+        return cols.map(esc).join(',');
+      })
+    );
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="daily-activity-report-${todayYmd}.csv"`);
+    return res.send(csvLines.join('\n'));
+  }
+
+  res.json({ stores, rows });
+}));
+
 app.post('/api/leads/:id/follow-up', requireAuth, asyncHandler(async (req, res) => {
   const existing = await db.get('SELECT * FROM leads WHERE id = ?', req.params.id);
   if (!existing) return res.status(404).json({ detail: 'Lead not found' });

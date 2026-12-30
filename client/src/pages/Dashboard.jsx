@@ -28,9 +28,20 @@ export default function Dashboard({ user }) {
   const [leaderTab, setLeaderTab] = useState('exec');
   const [asmQueueOpen, setAsmQueueOpen] = useState(false);
   const [smQueueOpen, setSmQueueOpen] = useState(false);
+  const [dailyDays, setDailyDays] = useState(14);
+  const [dailyReport, setDailyReport] = useState(null);
   const navigate = useNavigate();
 
   const canFilterDashboard = ['Super Admin', 'Area Sales Manager'].includes(user?.role);
+  const isManagerRole = ['Area Sales Manager', 'Store Manager', 'Super Admin'].includes(user?.role);
+
+  useEffect(() => {
+    if (isManagerRole) {
+      api(`/api/reports/daily-activity?days=${dailyDays}`)
+        .then(setDailyReport)
+        .catch(() => {});
+    }
+  }, [isManagerRole, dailyDays]);
 
   useEffect(() => {
     if (canFilterDashboard) {
@@ -143,6 +154,20 @@ export default function Dashboard({ user }) {
     const a = document.createElement('a');
     a.href = url;
     a.download = `manager-review-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function downloadDailyReport() {
+    const res = await fetch(`/api/reports/daily-activity?days=${dailyDays}&format=csv`, {
+      headers: { 'x-session-token': getToken() },
+    });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `daily-activity-report-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -775,6 +800,110 @@ export default function Dashboard({ user }) {
               </button>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Daily Open, Follow-up & Store Manager Review Report */}
+      {isManager && dailyReport && (
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+          <div className="px-6 py-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <div className="text-[11px] font-semibold tracking-[0.18em] text-[#C40030] uppercase">
+                Daily Activity Report
+              </div>
+              <h2 className="mt-0.5 font-display text-lg font-bold text-slate-900">
+                Daily Open, Follow-up &amp; Store Manager Review
+              </h2>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={dailyDays}
+                onChange={(e) => setDailyDays(Number(e.target.value))}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-[#C40030] focus:outline-none"
+              >
+                <option value={7}>Last 7 Days</option>
+                <option value={14}>Last 14 Days</option>
+                <option value={30}>Last 30 Days</option>
+              </select>
+              <button
+                type="button"
+                onClick={downloadDailyReport}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export CSV
+              </button>
+            </div>
+          </div>
+
+          <div className="px-6 py-3 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center gap-4 text-xs text-slate-600">
+            <span className="font-semibold text-slate-800">Format:</span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-amber-600" />
+              <span className="font-bold text-amber-600">Open Leads</span> (Total Open)
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" />
+              <span className="font-bold text-emerald-600">Followed Up</span> (Sales Executive)
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
+              <span className="font-bold text-blue-600">Reviewed</span> (Store Manager)
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-slate-50/80 border-b border-slate-200 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="text-left px-6 py-3 whitespace-nowrap">Date</th>
+                  {dailyReport.stores.map((s) => (
+                    <th key={s.id} className="text-center px-4 py-3 whitespace-nowrap">
+                      {s.name} (OPEN)
+                    </th>
+                  ))}
+                  {dailyReport.stores.length > 1 && (
+                    <th className="text-center px-5 py-3 whitespace-nowrap text-slate-800">
+                      All Stores (OPEN)
+                    </th>
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {dailyReport.rows.map((row) => {
+                  const pad2 = (n) => String(n).padStart(2, '0');
+                  return (
+                    <tr key={row.date} className="hover:bg-slate-50/70">
+                      <td className="px-6 py-3 font-semibold text-slate-900 whitespace-nowrap">
+                        {row.label}
+                      </td>
+                      {dailyReport.stores.map((s) => {
+                        const c = row.byStore[s.id] || { open: 0, followedUp: 0, smReviewed: 0 };
+                        return (
+                          <td key={s.id} className="px-4 py-3 text-center whitespace-nowrap tabular-nums">
+                            <span className="font-bold text-amber-600">{pad2(c.open)}</span>
+                            <span className="mx-1.5 text-slate-300 font-semibold">|</span>
+                            <span className="font-bold text-emerald-600">{pad2(c.followedUp)}</span>
+                            <span className="mx-1.5 text-slate-300 font-semibold">|</span>
+                            <span className="font-bold text-blue-600">{pad2(c.smReviewed)}</span>
+                          </td>
+                        );
+                      })}
+                      {dailyReport.stores.length > 1 && (
+                        <td className="px-5 py-3 text-center whitespace-nowrap tabular-nums bg-slate-50/50">
+                          <span className="font-bold text-amber-600">{pad2(row.total.open)}</span>
+                          <span className="mx-1.5 text-slate-300 font-semibold">|</span>
+                          <span className="font-bold text-emerald-600">{pad2(row.total.followedUp)}</span>
+                          <span className="mx-1.5 text-slate-300 font-semibold">|</span>
+                          <span className="font-bold text-blue-600">{pad2(row.total.smReviewed)}</span>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>
