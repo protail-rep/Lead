@@ -632,7 +632,7 @@ export default function LeadDetail({ user }) {
             </div>
           )}
 
-          {(['LOST', 'DROPPED', 'OPEN'].includes(lead.status) || lead.sm_review_status) && (
+          {(['LOST', 'DROPPED', 'OPEN', 'LONG_TERM'].includes(lead.status) || lead.sm_review_status) && (
             <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="text-[11px] font-bold tracking-wider uppercase text-blue-700">
@@ -695,7 +695,7 @@ export default function LeadDetail({ user }) {
             </div>
           )}
 
-          {(['LOST', 'DROPPED', 'OPEN'].includes(lead.status) || lead.review_status) && (
+          {(['LOST', 'DROPPED', 'OPEN', 'LONG_TERM'].includes(lead.status) || lead.review_status) && (
             <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="text-[11px] font-bold tracking-wider uppercase text-[#C40030]">
