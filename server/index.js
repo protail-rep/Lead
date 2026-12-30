@@ -603,7 +603,7 @@ app.get('/api/dashboard', requireAuth, asyncHandler(async (req, res) => {
       product: l.product,
       approx_value: l.approx_value,
       store_id: l.store_id,
-      store_name: storeNameById.get(l.store_id) || '',
+      store_name: storesMap.get(l.store_id) || '',
       asm_support_type: l.asm_support_type || 'Support',
       asm_support_note: l.asm_support_note || '',
       asm_support_by: l.asm_support_by || '',
