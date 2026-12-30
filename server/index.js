@@ -217,6 +217,37 @@ async function notifyStoreUsersPush(lead, storeName) {
   );
 }
 
+async function notifyAsmSupportPush(lead, storeName, supportType, supportNote, requestedBy) {
+  if (!vapidPublicKey) return;
+  const subs = await db.all(
+    `SELECT ps.id, ps.subscription_json
+     FROM push_subscriptions ps
+     JOIN users u ON ps.user_id = u.id
+     WHERE u.active = 1
+       AND u.role IN ('Super Admin', 'Area Sales Manager')`
+  );
+  if (!subs.length) return;
+
+  const payload = JSON.stringify({
+    title: `🆘 ASM Support Needed — ${storeName || 'Store'}`,
+    body: `${supportType}: ${lead.customer_name || lead.customer_mobile} (${lead.product}) — by ${requestedBy}`,
+    url: `/leads/${lead.id}`,
+    tag: `asm-support-${lead.id}`,
+  });
+
+  await Promise.all(
+    subs.map(async (row) => {
+      try {
+        await webpush.sendNotification(JSON.parse(row.subscription_json), payload);
+      } catch (err) {
+        if (err.statusCode === 404 || err.statusCode === 410) {
+          await db.run('DELETE FROM push_subscriptions WHERE id = ?', row.id);
+        }
+      }
+    })
+  );
+}
+
 app.get('/api/push/public-key', requireAuth, asyncHandler(async (req, res) => {
   if (!vapidPublicKey) await initWebPush();
   res.json({ publicKey: vapidPublicKey });
@@ -562,6 +593,23 @@ app.get('/api/dashboard', requireAuth, asyncHandler(async (req, res) => {
 
   const grandTotalValue = leads.reduce((sum, l) => sum + (Number(l.approx_value) || 0), 0);
 
+  const asmSupportRequests = leads
+    .filter((l) => l.asm_support_status === 'Requested')
+    .sort((a, b) => String(b.asm_support_at || '').localeCompare(String(a.asm_support_at || '')))
+    .map((l) => ({
+      id: l.id,
+      customer_name: l.customer_name,
+      customer_mobile: l.customer_mobile,
+      product: l.product,
+      approx_value: l.approx_value,
+      store_id: l.store_id,
+      store_name: storeNameById.get(l.store_id) || '',
+      asm_support_type: l.asm_support_type || 'Support',
+      asm_support_note: l.asm_support_note || '',
+      asm_support_by: l.asm_support_by || '',
+      asm_support_at: l.asm_support_at || '',
+    }));
+
   res.json({
     statusSummary,
     todaysLeads,
@@ -570,6 +618,7 @@ app.get('/api/dashboard', requireAuth, asyncHandler(async (req, res) => {
     unattended,
     smReviewSummary,
     asmReviewSummary,
+    asmSupportRequests,
     storeLeaderboard,
     execLeaderboard,
     matrix,
@@ -1505,6 +1554,99 @@ app.post('/api/leads/:id/follow-up', requireAuth, asyncHandler(async (req, res) 
   );
   const notes = await db.all('SELECT * FROM lead_notes WHERE lead_id = ? ORDER BY created_at DESC', existing.id);
 
+  res.json({ ...updated, notes });
+}));
+
+app.post('/api/leads/:id/asm-support', requireAuth, asyncHandler(async (req, res) => {
+  const existing = await db.get('SELECT * FROM leads WHERE id = ?', req.params.id);
+  if (!existing) return res.status(404).json({ detail: 'Lead not found' });
+  if (
+    ['Sales Executive', 'Store Manager'].includes(req.user.role) &&
+    req.user.store_id &&
+    existing.store_id !== req.user.store_id
+  ) {
+    return res.status(403).json({ detail: 'Forbidden for another store.' });
+  }
+
+  const { action = 'request', support_type = 'Pricing / Discount Support', support_note = '', support_action = '' } = req.body || {};
+  const now = new Date().toISOString();
+
+  if (action === 'resolve') {
+    if (!['Area Sales Manager', 'Super Admin'].includes(req.user.role)) {
+      return res.status(403).json({ detail: 'Only ASM or Super Admin can resolve support requests.' });
+    }
+    const cleanAction = String(support_action || '').trim() || 'Resolved by ASM';
+    await db.run(
+      `UPDATE leads SET
+        asm_support_status = 'Resolved',
+        asm_support_action = ?,
+        asm_support_resolved_by = ?,
+        asm_support_resolved_at = ?,
+        updated_at = ?
+       WHERE id = ?`,
+      cleanAction,
+      req.user.name,
+      now,
+      now,
+      existing.id
+    );
+    await db.run(
+      'INSERT INTO lead_notes (id, lead_id, author_name, author_email, content, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      genId('note'),
+      existing.id,
+      req.user.name,
+      req.user.email,
+      `[ASM Support Resolved] ${cleanAction}`,
+      now
+    );
+  } else {
+    const cleanNote = String(support_note || '').trim();
+    if (!cleanNote) {
+      return res.status(400).json({ detail: 'Please describe the support needed from ASM.' });
+    }
+    const cleanType = String(support_type || 'Pricing / Discount Support').trim();
+    await db.run(
+      `UPDATE leads SET
+        asm_support_status = 'Requested',
+        asm_support_type = ?,
+        asm_support_note = ?,
+        asm_support_by = ?,
+        asm_support_at = ?,
+        asm_support_action = '',
+        asm_support_resolved_by = '',
+        asm_support_resolved_at = '',
+        updated_at = ?
+       WHERE id = ?`,
+      cleanType,
+      cleanNote,
+      req.user.name,
+      now,
+      now,
+      existing.id
+    );
+    await db.run(
+      'INSERT INTO lead_notes (id, lead_id, author_name, author_email, content, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      genId('note'),
+      existing.id,
+      req.user.name,
+      req.user.email,
+      `[ASM Support Requested · ${cleanType}] ${cleanNote}`,
+      now
+    );
+
+    const store = await db.get('SELECT name FROM stores WHERE id = ?', existing.store_id);
+    notifyAsmSupportPush(existing, store?.name, cleanType, cleanNote, req.user.name).catch(() => {});
+  }
+
+  const updated = await db.get(
+    `SELECT l.*, s.name as store_name, s.code as store_code, u.name as owner_name
+     FROM leads l
+     LEFT JOIN stores s ON l.store_id = s.id
+     LEFT JOIN users u ON l.assigned_to = u.id
+     WHERE l.id = ?`,
+    existing.id
+  );
+  const notes = await db.all('SELECT * FROM lead_notes WHERE lead_id = ? ORDER BY created_at DESC', existing.id);
   res.json({ ...updated, notes });
 }));
 

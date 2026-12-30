@@ -207,6 +207,62 @@ export default function Dashboard({ user }) {
         </p>
       </div>
 
+      {canFilterDashboard && data.asmSupportRequests?.length > 0 && (
+        <div className="rounded-xl border-2 border-amber-300 bg-amber-50/80 p-5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex h-2.5 w-2.5 rounded-full bg-rose-600 animate-pulse" />
+              <div>
+                <div className="text-[11px] font-bold tracking-wider uppercase text-amber-800">
+                  ASM Support Requests · Action Needed
+                </div>
+                <div className="text-sm font-bold text-slate-900">
+                  {data.asmSupportRequests.length} store{' '}
+                  {data.asmSupportRequests.length === 1 ? 'request' : 'requests'} waiting for your action
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {data.asmSupportRequests.map((reqItem) => (
+              <div
+                key={reqItem.id}
+                className="bg-white rounded-lg border border-amber-200 p-3.5 flex flex-col justify-between gap-2.5"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900">
+                      {reqItem.store_name || 'Store'} · {reqItem.customer_name || reqItem.customer_mobile}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 border border-amber-200 shrink-0">
+                      {reqItem.asm_support_type}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {reqItem.product}
+                    {reqItem.approx_value ? ` · ${formatLakh(reqItem.approx_value)}` : ''} · Requested by{' '}
+                    <span className="font-semibold text-slate-700">{reqItem.asm_support_by}</span>
+                  </div>
+                  <div className="text-xs text-slate-700 bg-slate-50 rounded px-2.5 py-1.5 border border-slate-100">
+                    {reqItem.asm_support_note}
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/leads/${reqItem.id}`)}
+                    className="px-3 py-1.5 rounded-lg bg-[#C40030] hover:bg-[#9E0025] text-white text-xs font-semibold"
+                  >
+                    Open &amp; Take Action
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {canFilterDashboard && (
         <div className="bg-white rounded-xl border border-slate-200 p-3.5 flex flex-wrap items-end gap-3">
           <div className="min-w-[180px] flex-1 sm:flex-none">

@@ -31,6 +31,12 @@ export default function LeadDetail({ user }) {
   const [smReviewStatus, setSmReviewStatus] = useState('Reviewed');
   const [smReviewRemarks, setSmReviewRemarks] = useState('');
   const [savingSmReview, setSavingSmReview] = useState(false);
+  const [asmSupportType, setAsmSupportType] = useState('Pricing / Discount Support');
+  const [asmSupportNote, setAsmSupportNote] = useState('');
+  const [asmSupportAction, setAsmSupportAction] = useState('');
+  const [savingAsmSupport, setSavingAsmSupport] = useState(false);
+  const [asmSupportError, setAsmSupportError] = useState('');
+  const [showSupportForm, setShowSupportForm] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteReason, setDeleteReason] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -192,6 +198,54 @@ export default function LeadDetail({ user }) {
     } finally {
       if (isSm) setSavingSmReview(false);
       else setSavingReview(false);
+    }
+  }
+
+  async function handleRequestAsmSupport(e) {
+    e.preventDefault();
+    if (!asmSupportNote.trim()) {
+      setAsmSupportError('Please describe the support needed from ASM.');
+      return;
+    }
+    setSavingAsmSupport(true);
+    setAsmSupportError('');
+    try {
+      const updated = await api(`/api/leads/${id}/asm-support`, {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'request',
+          support_type: asmSupportType,
+          support_note: asmSupportNote.trim(),
+        }),
+      });
+      setLead(updated);
+      setAsmSupportNote('');
+      setShowSupportForm(false);
+    } catch (err) {
+      setAsmSupportError(err?.message || 'Failed to send request.');
+    } finally {
+      setSavingAsmSupport(false);
+    }
+  }
+
+  async function handleResolveAsmSupport(e) {
+    e.preventDefault();
+    setSavingAsmSupport(true);
+    setAsmSupportError('');
+    try {
+      const updated = await api(`/api/leads/${id}/asm-support`, {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'resolve',
+          support_action: asmSupportAction.trim() || 'Action taken by ASM',
+        }),
+      });
+      setLead(updated);
+      setAsmSupportAction('');
+    } catch (err) {
+      setAsmSupportError(err?.message || 'Failed to mark resolved.');
+    } finally {
+      setSavingAsmSupport(false);
     }
   }
 
@@ -733,6 +787,139 @@ export default function LeadDetail({ user }) {
                   · {formatDateTime(lead.sm_reviewed_at)}
                 </div>
               )}
+          </div>
+
+          <div
+            className={`rounded-xl border p-5 space-y-3 ${
+              lead.asm_support_status === 'Requested'
+                ? 'bg-amber-50/70 border-amber-300'
+                : 'bg-white border-slate-200'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[11px] font-bold tracking-wider uppercase text-amber-800">
+                ASM Support Request
+              </div>
+              {lead.asm_support_status === 'Requested' ? (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 border border-amber-300">
+                  Requested
+                </span>
+              ) : lead.asm_support_status === 'Resolved' ? (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  Resolved
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-500 border border-slate-200">
+                  None
+                </span>
+              )}
+            </div>
+
+            {lead.asm_support_status === 'Requested' && (
+              <div className="space-y-2 text-xs">
+                <div className="inline-block px-2 py-0.5 rounded bg-white border border-amber-200 font-semibold text-amber-900">
+                  {lead.asm_support_type}
+                </div>
+                <div className="text-slate-700 whitespace-pre-wrap">{lead.asm_support_note}</div>
+                <div className="text-[11px] text-slate-500">
+                  Requested by <span className="font-semibold text-slate-700">{lead.asm_support_by}</span>{' '}
+                  · {formatDateTime(lead.asm_support_at)}
+                </div>
+
+                {canAsmReview && (
+                  <form onSubmit={handleResolveAsmSupport} className="pt-2 border-t border-amber-200 space-y-2">
+                    <textarea
+                      rows={2}
+                      placeholder="Action taken / ASM resolution remarks…"
+                      value={asmSupportAction}
+                      onChange={(e) => setAsmSupportAction(e.target.value)}
+                      className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs focus:border-[#C40030] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingAsmSupport}
+                      className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50"
+                    >
+                      {savingAsmSupport ? 'Saving…' : 'Mark Support Resolved'}
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
+
+            {lead.asm_support_status === 'Resolved' && (
+              <div className="space-y-1.5 text-xs">
+                <div className="text-slate-500">
+                  <span className="font-semibold text-slate-700">{lead.asm_support_type}:</span>{' '}
+                  {lead.asm_support_note}
+                </div>
+                <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-emerald-800">
+                  <span className="font-semibold">ASM Action:</span> {lead.asm_support_action}
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  Resolved by <span className="font-semibold text-slate-600">{lead.asm_support_resolved_by}</span>{' '}
+                  · {formatDateTime(lead.asm_support_resolved_at)}
+                </div>
+                {!showSupportForm && (
+                  <button
+                    type="button"
+                    onClick={() => setShowSupportForm(true)}
+                    className="text-[11px] font-semibold text-[#C40030] hover:underline pt-1"
+                  >
+                    + Raise another support request
+                  </button>
+                )}
+              </div>
+            )}
+
+            {(lead.asm_support_status !== 'Requested' && (lead.asm_support_status !== 'Resolved' || showSupportForm)) && (
+              <form onSubmit={handleRequestAsmSupport} className="space-y-2.5">
+                <select
+                  value={asmSupportType}
+                  onChange={(e) => setAsmSupportType(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white focus:border-[#C40030] focus:outline-none"
+                >
+                  <option value="Pricing / Discount Support">Pricing / Discount Support</option>
+                  <option value="Customer Convincing Support">Customer Convincing Support</option>
+                  <option value="Stock / Delivery Support">Stock / Delivery Support</option>
+                  <option value="Other Support">Other Support</option>
+                </select>
+                <textarea
+                  rows={2}
+                  placeholder="Describe what help is needed from ASM…"
+                  value={asmSupportNote}
+                  onChange={(e) => {
+                    setAsmSupportNote(e.target.value);
+                    if (asmSupportError) setAsmSupportError('');
+                  }}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-[#C40030] focus:outline-none"
+                />
+                {asmSupportError && (
+                  <div className="text-[11px] text-rose-600 font-medium">{asmSupportError}</div>
+                )}
+                <div className="flex gap-2">
+                  {showSupportForm && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSupportForm(false);
+                        setAsmSupportError('');
+                      }}
+                      className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-600"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={savingAsmSupport}
+                    className="flex-1 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold disabled:opacity-50"
+                  >
+                    {savingAsmSupport ? 'Sending…' : 'Request ASM Support'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
 
           {(['LOST', 'DROPPED', 'OPEN', 'LONG_TERM'].includes(lead.status) || lead.review_status) && (
