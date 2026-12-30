@@ -256,12 +256,39 @@ async function getOrInitQuickLeadConfig() {
   return cfg;
 }
 
+const STORE_SEQUENCE = [
+  'kr puram',
+  'haralur',
+  'kadugudi',
+  'sarjapur',
+  'koramangala',
+  'hsr',
+  'carmelaram',
+  'high priority',
+  'b2b',
+];
+
+function getStoreOrderIndex(name) {
+  const n = String(name || '').trim().toLowerCase();
+  const idx = STORE_SEQUENCE.findIndex((key) => n === key || n.includes(key));
+  return idx === -1 ? STORE_SEQUENCE.length : idx;
+}
+
+function sortStoresBySequence(stores) {
+  return [...stores].sort((a, b) => {
+    const diff = getStoreOrderIndex(a.name) - getStoreOrderIndex(b.name);
+    return diff !== 0 ? diff : String(a.name || '').localeCompare(String(b.name || ''));
+  });
+}
+
 app.get('/api/public/quick-lead/meta', asyncHandler(async (req, res) => {
   const cfg = await getOrInitQuickLeadConfig();
   if (!cfg.enabled || !req.query.key || req.query.key !== cfg.secret) {
     return res.status(403).json({ detail: 'Invalid or disabled Quick-Lead link.' });
   }
-  const stores = await db.all('SELECT id, name, code FROM stores WHERE active = 1 ORDER BY created_at ASC');
+  const stores = sortStoresBySequence(
+    await db.all('SELECT id, name, code FROM stores WHERE active = 1 ORDER BY created_at ASC')
+  );
   const users = await db.all('SELECT id, name, store_id, role FROM users WHERE active = 1 ORDER BY name ASC');
   const catRow = await db.get("SELECT value FROM settings WHERE key = 'product_categories'");
   const srcRow = await db.get("SELECT value FROM settings WHERE key = 'lead_sources'");
@@ -1316,7 +1343,7 @@ app.get('/api/reports/daily-activity', requireAuth, asyncHandler(async (req, res
   }
   const minDate = dateList[dateList.length - 1];
 
-  let stores = await db.all('SELECT id, name FROM stores ORDER BY name ASC');
+  let stores = sortStoresBySequence(await db.all('SELECT id, name FROM stores ORDER BY name ASC'));
   if (req.user.role === 'Store Manager' && req.user.store_id) {
     stores = stores.filter((s) => s.id === req.user.store_id);
   }
@@ -1653,7 +1680,7 @@ app.post('/api/leads/import', requireAuth, asyncHandler(async (req, res) => {
 
 // --- STORES ---
 app.get('/api/stores', requireAuth, asyncHandler(async (req, res) => {
-  let stores = await db.all('SELECT * FROM stores ORDER BY created_at ASC');
+  let stores = sortStoresBySequence(await db.all('SELECT * FROM stores ORDER BY created_at ASC'));
   if (['Sales Executive', 'Store Manager'].includes(req.user.role) && req.user.store_id) {
     stores = stores.filter((s) => s.id === req.user.store_id);
   }
