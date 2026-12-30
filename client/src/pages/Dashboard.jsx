@@ -410,7 +410,7 @@ export default function Dashboard({ user }) {
                       <div>{cnt}</div>
                       {cnt > 0 && val > 0 && (
                         <div className="mt-0.5 text-[11px] font-semibold text-slate-500">
-                          {formatINR(val)}
+                          {formatLakh(val)}
                         </div>
                       )}
                     </td>
@@ -420,7 +420,7 @@ export default function Dashboard({ user }) {
                   <div>{data.grandTotal}</div>
                   {data.grandTotal > 0 && (data.grandTotalValue || 0) > 0 && (
                     <div className="mt-0.5 text-[11px] font-semibold text-slate-500">
-                      {formatINR(data.grandTotalValue)}
+                      {formatLakh(data.grandTotalValue)}
                     </div>
                   )}
                 </td>
@@ -445,7 +445,7 @@ export default function Dashboard({ user }) {
                         </button>
                         {row[st] > 0 && cellVal > 0 && (
                           <div className="mt-1 text-[11px] font-medium text-slate-500">
-                            {formatINR(cellVal)}
+                            {formatLakh(cellVal)}
                           </div>
                         )}
                       </td>
@@ -461,7 +461,7 @@ export default function Dashboard({ user }) {
                     </button>
                     {row.total > 0 && (row.values?.total || 0) > 0 && (
                       <div className="mt-0.5 text-[11px] font-medium text-slate-500">
-                        {formatINR(row.values.total)}
+                        {formatLakh(row.values.total)}
                       </div>
                     )}
                   </td>
