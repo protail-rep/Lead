@@ -632,12 +632,11 @@ export default function LeadDetail({ user }) {
             </div>
           )}
 
-          {(['LOST', 'DROPPED', 'OPEN', 'LONG_TERM'].includes(lead.status) || lead.sm_review_status) && (
-            <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="text-[11px] font-bold tracking-wider uppercase text-blue-700">
-                  Store Manager Review
-                </div>
+          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="text-[11px] font-bold tracking-wider uppercase text-blue-700">
+                Store Manager Review
+              </div>
                 {lead.sm_review_status ? (
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
@@ -692,8 +691,7 @@ export default function LeadDetail({ user }) {
                   · {formatDateTime(lead.sm_reviewed_at)}
                 </div>
               )}
-            </div>
-          )}
+          </div>
 
           {(['LOST', 'DROPPED', 'OPEN', 'LONG_TERM'].includes(lead.status) || lead.review_status) && (
             <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
