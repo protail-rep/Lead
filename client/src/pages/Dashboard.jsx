@@ -19,17 +19,63 @@ import {
 
 export default function Dashboard({ user }) {
   const [data, setData] = useState(null);
+  const [stores, setStores] = useState([]);
+  const [storeFilter, setStoreFilter] = useState('');
+  const [period, setPeriod] = useState('all');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [loading, setLoading] = useState(true);
   const [leaderTab, setLeaderTab] = useState('exec');
   const [asmQueueOpen, setAsmQueueOpen] = useState(false);
   const [smQueueOpen, setSmQueueOpen] = useState(false);
   const navigate = useNavigate();
 
+  const canFilterDashboard = ['Super Admin', 'Area Sales Manager'].includes(user?.role);
+
   useEffect(() => {
-    api('/api/dashboard')
+    if (canFilterDashboard) {
+      api('/api/stores').then(setStores).catch(() => {});
+    }
+  }, [canFilterDashboard]);
+
+  useEffect(() => {
+    const params = new URLSearchParams();
+    if (storeFilter) params.set('store_id', storeFilter);
+    if (fromDate) params.set('from', fromDate);
+    if (toDate) params.set('to', toDate);
+    const qs = params.toString();
+    setLoading(true);
+    api(`/api/dashboard${qs ? `?${qs}` : ''}`)
       .then(setData)
       .finally(() => setLoading(false));
-  }, []);
+  }, [storeFilter, fromDate, toDate]);
+
+  function applyPeriodPreset(val) {
+    setPeriod(val);
+    const now = new Date();
+    const fmt = (d) => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    if (val === 'all') {
+      setFromDate('');
+      setToDate('');
+    } else if (val === 'today') {
+      const t = fmt(now);
+      setFromDate(t);
+      setToDate(t);
+    } else if (val === '7d') {
+      const start = new Date(now.getTime() - 6 * 86400 * 1000);
+      setFromDate(fmt(start));
+      setToDate(fmt(now));
+    } else if (val === 'month') {
+      const start = new Date(now.getFullYear(), now.getMonth(), 1);
+      setFromDate(fmt(start));
+      setToDate(fmt(now));
+    } else if (val === 'last_month') {
+      const start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const end = new Date(now.getFullYear(), now.getMonth(), 0);
+      setFromDate(fmt(start));
+      setToDate(fmt(end));
+    }
+  }
 
   if (loading) {
     return <div className="text-sm text-slate-500 py-12">Loading dashboard…</div>;
@@ -107,6 +153,18 @@ export default function Dashboard({ user }) {
     if (status) params.set('status', status);
     if (reviewStatus) params.set('review_status', reviewStatus);
     if (reviewScope) params.set('review_scope', reviewScope);
+    if (storeFilter) params.set('store_id', storeFilter);
+    if (fromDate) params.set('from', fromDate);
+    if (toDate) params.set('to', toDate);
+    navigate(`/leads?${params.toString()}`);
+  };
+
+  const drillQuickFilter = (filterName) => {
+    const params = new URLSearchParams();
+    params.set('filter', filterName);
+    if (storeFilter) params.set('store_id', storeFilter);
+    if (fromDate) params.set('from', fromDate);
+    if (toDate) params.set('to', toDate);
     navigate(`/leads?${params.toString()}`);
   };
 
@@ -123,6 +181,92 @@ export default function Dashboard({ user }) {
           Here&apos;s what&apos;s happening across your pipeline today.
         </p>
       </div>
+
+      {canFilterDashboard && (
+        <div className="bg-white rounded-xl border border-slate-200 p-3.5 flex flex-wrap items-end gap-3">
+          <div className="min-w-[180px] flex-1 sm:flex-none">
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+              Store
+            </label>
+            <select
+              value={storeFilter}
+              onChange={(e) => setStoreFilter(e.target.value)}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white focus:border-[#C40030] focus:outline-none"
+            >
+              <option value="">All stores</option>
+              {stores.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="min-w-[150px] flex-1 sm:flex-none">
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+              Period
+            </label>
+            <select
+              value={period}
+              onChange={(e) => applyPeriodPreset(e.target.value)}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white focus:border-[#C40030] focus:outline-none"
+            >
+              <option value="all">All Time</option>
+              <option value="today">Today</option>
+              <option value="7d">Last 7 Days</option>
+              <option value="month">This Month</option>
+              <option value="last_month">Last Month</option>
+              <option value="custom">Custom Range</option>
+            </select>
+          </div>
+
+          {(period === 'custom' || fromDate || toDate) && (
+            <>
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  From
+                </label>
+                <input
+                  type="date"
+                  value={fromDate}
+                  onChange={(e) => {
+                    setPeriod('custom');
+                    setFromDate(e.target.value);
+                  }}
+                  className="rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white focus:border-[#C40030] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  To
+                </label>
+                <input
+                  type="date"
+                  value={toDate}
+                  onChange={(e) => {
+                    setPeriod('custom');
+                    setToDate(e.target.value);
+                  }}
+                  className="rounded-lg border border-slate-200 px-3 py-2 text-sm bg-white focus:border-[#C40030] focus:outline-none"
+                />
+              </div>
+            </>
+          )}
+
+          {(storeFilter || fromDate || toDate) && (
+            <button
+              type="button"
+              onClick={() => {
+                setStoreFilter('');
+                applyPeriodPreset('all');
+              }}
+              className="px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Top 5 Status Cards */}
       <div className="grid grid-cols-5 gap-1.5 sm:gap-4">
@@ -159,7 +303,7 @@ export default function Dashboard({ user }) {
       {/* Second KPI Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
         <button
-          onClick={() => navigate('/leads?filter=today_leads')}
+          onClick={() => drillQuickFilter('today_leads')}
           className="text-left bg-white rounded-xl border border-slate-200 p-5 flex items-center justify-between hover:border-slate-300 hover:shadow-sm transition-all"
         >
           <div>
@@ -176,7 +320,7 @@ export default function Dashboard({ user }) {
         </button>
 
         <button
-          onClick={() => navigate('/leads?filter=today_followups')}
+          onClick={() => drillQuickFilter('today_followups')}
           className="text-left bg-white rounded-xl border border-slate-200 p-5 flex items-center justify-between hover:border-blue-300 hover:shadow-sm transition-all"
         >
           <div>
@@ -193,7 +337,7 @@ export default function Dashboard({ user }) {
         </button>
 
         <button
-          onClick={() => navigate('/leads?filter=overdue')}
+          onClick={() => drillQuickFilter('overdue')}
           className="text-left bg-rose-50/70 rounded-xl border border-rose-200 p-5 flex items-center justify-between hover:border-rose-300 hover:shadow-sm transition-all"
         >
           <div>
@@ -210,7 +354,7 @@ export default function Dashboard({ user }) {
         </button>
 
         <button
-          onClick={() => navigate('/leads?filter=unattended')}
+          onClick={() => drillQuickFilter('unattended')}
           className="text-left bg-amber-50/70 rounded-xl border border-amber-200 p-5 flex items-center justify-between hover:border-amber-300 hover:shadow-sm transition-all"
         >
           <div>

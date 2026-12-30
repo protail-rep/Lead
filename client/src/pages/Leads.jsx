@@ -28,6 +28,8 @@ export default function Leads({ user }) {
   const [reviewStatus, setReviewStatus] = useState(searchParams.get('review_status') || '');
   const [reviewScope, setReviewScope] = useState(searchParams.get('review_scope') || '');
   const [quickFilter, setQuickFilter] = useState(searchParams.get('filter') || '');
+  const [fromDate, setFromDate] = useState(searchParams.get('from') || '');
+  const [toDate, setToDate] = useState(searchParams.get('to') || '');
   const [sort, setSort] = useState(searchParams.get('sort') || 'newest');
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -89,6 +91,8 @@ export default function Leads({ user }) {
     if (reviewStatus) params.set('review_status', reviewStatus);
     if (reviewScope) params.set('review_scope', reviewScope);
     if (quickFilter) params.set('filter', quickFilter);
+    if (fromDate) params.set('from', fromDate);
+    if (toDate) params.set('to', toDate);
     if (sort && sort !== 'newest') params.set('sort', sort);
     setSearchParams(params, { replace: true });
 
@@ -96,7 +100,7 @@ export default function Leads({ user }) {
     api(`/api/leads?${params.toString()}`)
       .then(setLeads)
       .finally(() => setLoading(false));
-  }, [search, status, storeId, aging, priorityFilter, callStatusFilter, reviewStatus, reviewScope, quickFilter, sort]);
+  }, [search, status, storeId, aging, priorityFilter, callStatusFilter, reviewStatus, reviewScope, quickFilter, fromDate, toDate, sort]);
 
   useEffect(() => {
     const digits = (form.customer_mobile || '').replace(/\D/g, '');
@@ -158,6 +162,8 @@ export default function Leads({ user }) {
     if (reviewStatus) params.set('review_status', reviewStatus);
     if (reviewScope) params.set('review_scope', reviewScope);
     if (quickFilter) params.set('filter', quickFilter);
+    if (fromDate) params.set('from', fromDate);
+    if (toDate) params.set('to', toDate);
     if (sort && sort !== 'newest') params.set('sort', sort);
 
     const res = await fetch(`/api/leads/export?${params.toString()}`, {
@@ -372,20 +378,32 @@ export default function Leads({ user }) {
         </select>
       </div>
 
-      {quickFilter && (
-        <div className="flex items-center justify-between rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs font-semibold text-amber-800">
+      {(quickFilter || fromDate || toDate) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs font-semibold text-amber-800">
           <span>
-            Showing:{' '}
-            {quickFilter === 'today_leads'
-              ? "Today's Leads"
-              : quickFilter === 'today_followups'
-                ? "Today's Follow-ups"
-                : quickFilter === 'unattended'
-                  ? 'Unattended Leads (No Follow-up Yet)'
-                  : 'Overdue Follow-ups'}
+            {quickFilter && (
+              <>
+                Showing:{' '}
+                {quickFilter === 'today_leads'
+                  ? "Today's Leads"
+                  : quickFilter === 'today_followups'
+                    ? "Today's Follow-ups"
+                    : quickFilter === 'unattended'
+                      ? 'Unattended Leads (No Follow-up Yet)'
+                      : 'Overdue Follow-ups'}
+                {(fromDate || toDate) ? ' · ' : ''}
+              </>
+            )}
+            {(fromDate || toDate) && (
+              <>Period: {fromDate || 'Start'} to {toDate || 'Today'}</>
+            )}
           </span>
           <button
-            onClick={() => setQuickFilter('')}
+            onClick={() => {
+              setQuickFilter('');
+              setFromDate('');
+              setToDate('');
+            }}
             className="underline hover:text-amber-950"
           >
             Clear filter

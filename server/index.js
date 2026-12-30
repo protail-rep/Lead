@@ -204,10 +204,28 @@ app.post('/api/auth/logout', (req, res) => {
   res.json({ ok: true });
 });
 
+function toIstDateStr(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
 // --- DASHBOARD ---
 app.get('/api/dashboard', requireAuth, asyncHandler(async (req, res) => {
+  const { store_id = '', from = '', to = '' } = req.query;
   const allLeads = await db.all('SELECT * FROM leads WHERE COALESCE(is_deleted, 0) = 0');
-  const leads = scopeLeadsForUser(allLeads, req.user);
+  let leads = scopeLeadsForUser(allLeads, req.user);
+
+  if (store_id && ['Super Admin', 'Area Sales Manager'].includes(req.user.role)) {
+    leads = leads.filter((l) => l.store_id === store_id);
+  }
+  if (from) {
+    leads = leads.filter((l) => toIstDateStr(l.created_at) >= from);
+  }
+  if (to) {
+    leads = leads.filter((l) => toIstDateStr(l.created_at) <= to);
+  }
 
   const statuses = ['OPEN', 'LONG TERM', 'SUCCESS', 'LOST', 'DROPPED'];
   const statusSummary = {};
@@ -337,7 +355,7 @@ app.get('/api/leads/check-duplicate', requireAuth, asyncHandler(async (req, res)
 }));
 
 app.get('/api/leads', requireAuth, asyncHandler(async (req, res) => {
-  const { search = '', status = '', store_id = '', aging = '', priority = '', call_status = '', review_status = '', review_scope = '', filter = '', sort = 'newest' } = req.query;
+  const { search = '', status = '', store_id = '', aging = '', priority = '', call_status = '', review_status = '', review_scope = '', filter = '', from = '', to = '', sort = 'newest' } = req.query;
   const orderDir = sort === 'oldest' ? 'ASC' : 'DESC';
   const rawLeads = await db.all(
     `SELECT l.*, s.name as store_name, s.code as store_code, u.name as owner_name
@@ -374,6 +392,12 @@ app.get('/api/leads', requireAuth, asyncHandler(async (req, res) => {
   if (call_status) {
     leads = leads.filter((l) => (l.last_call_status || '') === call_status);
   }
+  if (from) {
+    leads = leads.filter((l) => toIstDateStr(l.created_at) >= from);
+  }
+  if (to) {
+    leads = leads.filter((l) => toIstDateStr(l.created_at) <= to);
+  }
   const scopeField =
     review_scope === 'sm' || (!review_scope && req.user.role === 'Store Manager')
       ? 'sm_review_status'
@@ -401,7 +425,7 @@ app.get('/api/leads/export', requireAuth, asyncHandler(async (req, res) => {
   if (!['Super Admin', 'Area Sales Manager'].includes(req.user.role)) {
     return res.status(403).json({ detail: 'Only Super Admins and Area Sales Managers can export leads.' });
   }
-  const { search = '', status = '', store_id = '', aging = '', priority = '', call_status = '', review_status = '', review_scope = '', filter = '', sort = 'newest' } = req.query;
+  const { search = '', status = '', store_id = '', aging = '', priority = '', call_status = '', review_status = '', review_scope = '', filter = '', from = '', to = '', sort = 'newest' } = req.query;
   const orderDir = sort === 'oldest' ? 'ASC' : 'DESC';
   const rawLeads = await db.all(
     `SELECT l.*, s.name as store_name, s.code as store_code, u.name as owner_name
@@ -428,6 +452,8 @@ app.get('/api/leads/export', requireAuth, asyncHandler(async (req, res) => {
   if (aging) leads = leads.filter((l) => getAgingBucket(l.created_at) === aging);
   if (priority) leads = leads.filter((l) => (l.priority || 'Warm') === priority);
   if (call_status) leads = leads.filter((l) => (l.last_call_status || '') === call_status);
+  if (from) leads = leads.filter((l) => toIstDateStr(l.created_at) >= from);
+  if (to) leads = leads.filter((l) => toIstDateStr(l.created_at) <= to);
 
   const scopeField =
     review_scope === 'sm' || (!review_scope && req.user.role === 'Store Manager')
