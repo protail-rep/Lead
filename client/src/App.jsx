@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { api, getToken, setToken } from './api';
+import { api, getToken, setToken, getCachedUser, setCachedUser } from './api';
 import Layout from './components/Layout';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
@@ -14,24 +14,62 @@ import DeletedLeads from './pages/DeletedLeads';
 import QuickLead from './pages/QuickLead';
 
 export default function App() {
-  const [user, setUser] = useState(null);
-  const [checking, setChecking] = useState(true);
+  const [user, setUser] = useState(() => (getToken() ? getCachedUser() : null));
+  const [checking, setChecking] = useState(() => Boolean(getToken() && !getCachedUser()));
+
+  useEffect(() => {
+    const onUnauthorized = () => setUser(null);
+    window.addEventListener('protail:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('protail:unauthorized', onUnauthorized);
+  }, []);
 
   useEffect(() => {
     const token = getToken();
     if (!token) {
+      setCachedUser(null);
       setChecking(false);
       return;
     }
-    api('/api/auth/me')
-      .then(setUser)
-      .catch(() => setToken(''))
-      .finally(() => setChecking(false));
+    let active = true;
+    let retryTimer = null;
+    const verifySession = () => {
+      api('/api/auth/me')
+        .then((u) => {
+          if (!active) return;
+          setUser(u);
+          setCachedUser(u);
+        })
+        .catch((err) => {
+          if (!active) return;
+          if (err?.status === 401) {
+            setToken('');
+            setCachedUser(null);
+            setUser(null);
+          } else {
+            // Transient network/server restart error — keep session & retry
+            retryTimer = setTimeout(verifySession, 5000);
+          }
+        })
+        .finally(() => {
+          if (active) setChecking(false);
+        });
+    };
+    verifySession();
+    return () => {
+      active = false;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
   }, []);
+
+  function handleLogin(u) {
+    setCachedUser(u);
+    setUser(u);
+  }
 
   async function handleLogout() {
     await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
     setToken('');
+    setCachedUser(null);
     setUser(null);
   }
 
@@ -48,7 +86,7 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/quick-lead" element={<QuickLead />} />
-          <Route path="*" element={<Login onLogin={setUser} />} />
+          <Route path="*" element={<Login onLogin={handleLogin} />} />
         </Routes>
       </BrowserRouter>
     );

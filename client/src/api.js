@@ -1,4 +1,5 @@
 const TOKEN_KEY = 'protail_lms_token';
+const USER_KEY = 'protail_lms_user';
 
 export function getToken() {
   return localStorage.getItem(TOKEN_KEY) || '';
@@ -7,6 +8,22 @@ export function getToken() {
 export function setToken(token) {
   if (token) localStorage.setItem(TOKEN_KEY, token);
   else localStorage.removeItem(TOKEN_KEY);
+}
+
+export function getCachedUser() {
+  try {
+    const raw = localStorage.getItem(USER_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedUser(user) {
+  try {
+    if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
+    else localStorage.removeItem(USER_KEY);
+  } catch {}
 }
 
 export async function api(path, options = {}) {
@@ -20,10 +37,14 @@ export async function api(path, options = {}) {
   const res = await fetch(path, { ...options, headers });
   if (res.status === 401) {
     setToken('');
+    setCachedUser(null);
+    window.dispatchEvent(new CustomEvent('protail:unauthorized'));
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.detail || `Request failed (${res.status})`);
+    const err = new Error(data.detail || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
   }
   return data;
 }
