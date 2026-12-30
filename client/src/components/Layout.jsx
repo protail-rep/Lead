@@ -15,28 +15,80 @@ import {
   BellOff,
 } from 'lucide-react';
 
-function playLeadChime() {
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+  return outputArray;
+}
+
+async function subscribeToWebPush() {
+  try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    const reg = await navigator.serviceWorker.ready;
+    const { publicKey } = await api('/api/push/public-key');
+    if (!publicKey) return;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey),
+      });
+    }
+    await api('/api/push/subscribe', {
+      method: 'POST',
+      body: JSON.stringify({ subscription: sub }),
+    });
+  } catch {}
+}
+
+function playLeadRingtone(durationMs = 5000) {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
+    if (!AudioCtx) return () => {};
     const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-    const playTone = (freq, start, dur) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, start);
-      gain.gain.setValueAtTime(0.001, start);
-      gain.gain.exponentialRampToValueAtTime(0.25, start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(start);
-      osc.stop(start + dur);
+    let stopped = false;
+
+    const ringOnce = () => {
+      if (stopped) return;
+      const now = ctx.currentTime;
+      const playTone = (freq, start, dur) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.exponentialRampToValueAtTime(0.3, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + dur);
+      };
+      playTone(880, now, 0.2);
+      playTone(1174.66, now + 0.22, 0.3);
     };
-    playTone(880, now, 0.18);
-    playTone(1174.66, now + 0.15, 0.28);
-  } catch {}
+
+    ringOnce();
+    const interval = setInterval(ringOnce, 900);
+    const timeout = setTimeout(() => {
+      stopped = true;
+      clearInterval(interval);
+      ctx.close().catch(() => {});
+    }, durationMs);
+
+    return () => {
+      stopped = true;
+      clearInterval(interval);
+      clearTimeout(timeout);
+      ctx.close().catch(() => {});
+    };
+  } catch {
+    return () => {};
+  }
 }
 
 const NAV_ITEMS = [
@@ -55,8 +107,13 @@ export default function Layout({ user, onLogout, children }) {
   );
   const [newLeadAlert, setNewLeadAlert] = useState(null);
   const lastSeenIdRef = useRef(null);
+  const stopRingRef = useRef(() => {});
   const appVersionRef = useRef(null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (soundEnabled) subscribeToWebPush();
+  }, [soundEnabled]);
 
   // Auto-check every 5 minutes for a new deployed code version and reload safely
   useEffect(() => {
@@ -97,14 +154,11 @@ export default function Layout({ user, onLogout, children }) {
         }
         if (latest.id !== lastSeenIdRef.current) {
           lastSeenIdRef.current = latest.id;
-          if (soundEnabled) playLeadChime();
-          setNewLeadAlert(latest);
-          if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-            new Notification(`New Lead — ${latest.store_name || 'Protail LMS'}`, {
-              body: `${latest.customer_name || latest.customer_mobile} · ${latest.product}`,
-              icon: '/icon.svg',
-            });
+          if (soundEnabled) {
+            stopRingRef.current();
+            stopRingRef.current = playLeadRingtone(5000);
           }
+          setNewLeadAlert(latest);
         }
       } catch {}
     };
@@ -117,14 +171,18 @@ export default function Layout({ user, onLogout, children }) {
     };
   }, [soundEnabled]);
 
-  function toggleSoundAlerts() {
+  async function toggleSoundAlerts() {
     const next = !soundEnabled;
     setSoundEnabled(next);
     localStorage.setItem('protail_sound_alerts', next ? 'on' : 'off');
     if (next) {
-      playLeadChime();
-      if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
-        Notification.requestPermission().catch(() => {});
+      stopRingRef.current();
+      stopRingRef.current = playLeadRingtone(1200);
+      if (typeof Notification !== 'undefined') {
+        if (Notification.permission === 'default') {
+          await Notification.requestPermission().catch(() => {});
+        }
+        await subscribeToWebPush();
       }
     }
   }
@@ -284,6 +342,7 @@ export default function Layout({ user, onLogout, children }) {
             <div className="mt-2 flex items-center gap-3">
               <button
                 onClick={() => {
+                  stopRingRef.current();
                   const leadId = newLeadAlert.id;
                   setNewLeadAlert(null);
                   navigate(`/leads/${leadId}`);
@@ -293,7 +352,10 @@ export default function Layout({ user, onLogout, children }) {
                 Open lead →
               </button>
               <button
-                onClick={() => setNewLeadAlert(null)}
+                onClick={() => {
+                  stopRingRef.current();
+                  setNewLeadAlert(null);
+                }}
                 className="text-xs text-slate-400 hover:text-white"
               >
                 Dismiss

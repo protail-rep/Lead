@@ -7,6 +7,7 @@ dotenv.config();
 const express = require('express');
 const cors = require('cors');
 const zlib = require('zlib');
+const webpush = require('web-push');
 const { db, initDb, genId, hashPassword, verifyPassword, isTurso } = require('./db');
 
 const app = express();
@@ -169,6 +170,83 @@ const MOTIVATION_QUOTES = [
   '🎉 Turn this enquiry into a 5-star LG Best Shop experience!',
 ];
 
+// --- WEB PUSH (VAPID) ---
+let vapidPublicKey = '';
+async function initWebPush() {
+  const row = await db.get("SELECT value FROM settings WHERE key = 'vapid_keys'");
+  let keys;
+  if (row) {
+    keys = JSON.parse(row.value);
+  } else {
+    keys = webpush.generateVAPIDKeys();
+    await db.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', 'vapid_keys', JSON.stringify(keys));
+  }
+  vapidPublicKey = keys.publicKey;
+  webpush.setVapidDetails('mailto:admin@lgonline.co.in', keys.publicKey, keys.privateKey);
+}
+
+async function notifyStoreUsersPush(lead, storeName) {
+  if (!vapidPublicKey) return;
+  const subs = await db.all(
+    `SELECT ps.id, ps.subscription_json
+     FROM push_subscriptions ps
+     JOIN users u ON ps.user_id = u.id
+     WHERE u.active = 1
+       AND (u.role IN ('Super Admin', 'Area Sales Manager') OR u.store_id = ?)`,
+    lead.store_id
+  );
+  if (!subs.length) return;
+
+  const payload = JSON.stringify({
+    title: `🔔 New Lead — ${storeName || 'Protail LMS'}`,
+    body: `${lead.customer_name || lead.customer_mobile} · ${lead.product}`,
+    url: `/leads/${lead.id}`,
+    tag: lead.id,
+  });
+
+  await Promise.all(
+    subs.map(async (row) => {
+      try {
+        await webpush.sendNotification(JSON.parse(row.subscription_json), payload);
+      } catch (err) {
+        if (err.statusCode === 404 || err.statusCode === 410) {
+          await db.run('DELETE FROM push_subscriptions WHERE id = ?', row.id);
+        }
+      }
+    })
+  );
+}
+
+app.get('/api/push/public-key', requireAuth, asyncHandler(async (req, res) => {
+  if (!vapidPublicKey) await initWebPush();
+  res.json({ publicKey: vapidPublicKey });
+}));
+
+app.post('/api/push/subscribe', requireAuth, asyncHandler(async (req, res) => {
+  const { subscription } = req.body || {};
+  if (!subscription || !subscription.endpoint) {
+    return res.status(400).json({ detail: 'Valid push subscription required.' });
+  }
+  const now = new Date().toISOString();
+  await db.run(
+    'INSERT OR REPLACE INTO push_subscriptions (id, user_id, endpoint, subscription_json, created_at) VALUES (?, ?, ?, ?, ?)',
+    genId('push'),
+    req.user.id,
+    subscription.endpoint,
+    JSON.stringify(subscription),
+    now
+  );
+  res.json({ ok: true });
+}));
+
+app.post('/api/push/unsubscribe', requireAuth, asyncHandler(async (req, res) => {
+  const { endpoint } = req.body || {};
+  if (endpoint) {
+    await db.run('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?', endpoint, req.user.id);
+  }
+  res.json({ ok: true });
+}));
+
 // --- PUBLIC QUICK-LEAD FORM (Token-Protected, No Login) ---
 async function getOrInitQuickLeadConfig() {
   const row = await db.get("SELECT value FROM settings WHERE key = 'quick_lead'");
@@ -274,6 +352,8 @@ app.post('/api/public/quick-lead', asyncHandler(async (req, res) => {
       whatsapp_status = { sent: false, error: err.message };
     }
   }
+
+  notifyStoreUsersPush(created, store?.name).catch(() => {});
 
   res.status(201).json({ id: created.id, whatsapp_status });
 }));
@@ -747,6 +827,8 @@ app.post('/api/leads', requireAuth, asyncHandler(async (req, res) => {
       whatsapp_status = { sent: false, error: err.message };
     }
   }
+
+  notifyStoreUsersPush(created, store?.name).catch(() => {});
 
   res.status(201).json({ ...created, whatsapp_status });
 }));
@@ -1871,7 +1953,8 @@ setInterval(async () => {
 }, 60000);
 
 initDb()
-  .then(() => {
+  .then(async () => {
+    await initWebPush();
     app.listen(PORT, () => {
       console.log(`Protail LMS API running on http://localhost:${PORT} (${isTurso ? 'Turso' : 'local SQLite'})`);
     });
