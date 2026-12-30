@@ -860,7 +860,7 @@ export default function LeadDetail({ user }) {
                   Resolved by <span className="font-semibold text-slate-600">{lead.asm_support_resolved_by}</span>{' '}
                   · {formatDateTime(lead.asm_support_resolved_at)}
                 </div>
-                {!showSupportForm && (
+                {!canAsmReview && !showSupportForm && (
                   <button
                     type="button"
                     onClick={() => setShowSupportForm(true)}
@@ -872,7 +872,15 @@ export default function LeadDetail({ user }) {
               </div>
             )}
 
-            {(lead.asm_support_status !== 'Requested' && (lead.asm_support_status !== 'Resolved' || showSupportForm)) && (
+            {canAsmReview && !lead.asm_support_status && (
+              <div className="text-xs text-slate-500">
+                No support requested by store team yet.
+              </div>
+            )}
+
+            {!canAsmReview &&
+              lead.asm_support_status !== 'Requested' &&
+              (lead.asm_support_status !== 'Resolved' || showSupportForm) && (
               <form onSubmit={handleRequestAsmSupport} className="space-y-2.5">
                 <select
                   value={asmSupportType}
