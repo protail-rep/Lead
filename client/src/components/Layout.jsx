@@ -55,7 +55,35 @@ export default function Layout({ user, onLogout, children }) {
   );
   const [newLeadAlert, setNewLeadAlert] = useState(null);
   const lastSeenIdRef = useRef(null);
+  const appVersionRef = useRef(null);
   const navigate = useNavigate();
+
+  // Auto-check every 5 minutes for a new deployed code version and reload safely
+  useEffect(() => {
+    const checkVersion = async () => {
+      try {
+        const res = await fetch('/api/health');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data?.version) return;
+        if (appVersionRef.current === null) {
+          appVersionRef.current = data.version;
+          return;
+        }
+        if (data.version !== appVersionRef.current) {
+          const isTyping = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+          const hasModal = Boolean(document.querySelector('.fixed.inset-0'));
+          if (!isTyping && !hasModal) {
+            window.location.reload();
+          }
+        }
+      } catch {}
+    };
+
+    checkVersion();
+    const versionTimer = setInterval(checkVersion, 5 * 60 * 1000);
+    return () => clearInterval(versionTimer);
+  }, []);
 
   useEffect(() => {
     let active = true;

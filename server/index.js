@@ -15,22 +15,30 @@ const PORT = process.env.PORT || 5000;
 app.use(cors());
 app.use(express.json({ limit: '5mb' }));
 
-// Simple in-memory session store
-const sessions = new Map();
-
 // Async route wrapper so Express 4 catches rejected promises cleanly
 const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
+function getAppVersion() {
+  try {
+    const idxPath = path.join(__dirname, '..', 'client', 'dist', 'index.html');
+    if (fs.existsSync(idxPath)) {
+      return fs.readFileSync(idxPath, 'utf-8').slice(0, 256) + ':' + Math.round(fs.statSync(idxPath).mtimeMs);
+    }
+  } catch {}
+  return 'v1';
+}
+
 async function getAuthUser(req) {
   const token = req.headers['x-session-token'];
-  if (!token || !sessions.has(token)) return null;
-  const userId = sessions.get(token);
+  if (!token) return null;
   const user = await db.get(
     `SELECT u.id, u.name, u.email, u.mobile, u.role, u.store_id, u.active, u.created_at,
             s.name as store_name, s.code as store_code
-     FROM users u LEFT JOIN stores s ON u.store_id = s.id
-     WHERE u.id = ? AND u.active = 1`,
-    userId
+     FROM user_sessions sess
+     JOIN users u ON sess.user_id = u.id
+     LEFT JOIN stores s ON u.store_id = s.id
+     WHERE sess.token = ? AND u.active = 1`,
+    token
   );
   return user || null;
 }
@@ -273,7 +281,7 @@ app.post('/api/public/quick-lead', asyncHandler(async (req, res) => {
 // --- HEALTH ---
 app.get('/api/health', asyncHandler(async (req, res) => {
   await db.get('SELECT 1 as ok');
-  res.json({ ok: true, mode: isTurso ? 'turso' : 'local-sqlite' });
+  res.json({ ok: true, mode: isTurso ? 'turso' : 'local-sqlite', version: getAppVersion() });
 }));
 
 // --- AUTH ROUTES ---
@@ -292,7 +300,12 @@ app.post('/api/auth/login', asyncHandler(async (req, res) => {
   }
 
   const token = genId('sess');
-  sessions.set(token, user.id);
+  await db.run(
+    'INSERT INTO user_sessions (token, user_id, created_at) VALUES (?, ?, ?)',
+    token,
+    user.id,
+    new Date().toISOString()
+  );
   const fullUser = await db.get(
     `SELECT u.id, u.name, u.email, u.mobile, u.role, u.store_id, u.active, u.created_at,
             s.name as store_name, s.code as store_code
@@ -307,11 +320,11 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
   res.json(req.user);
 });
 
-app.post('/api/auth/logout', (req, res) => {
+app.post('/api/auth/logout', asyncHandler(async (req, res) => {
   const token = req.headers['x-session-token'];
-  if (token) sessions.delete(token);
+  if (token) await db.run('DELETE FROM user_sessions WHERE token = ?', token);
   res.json({ ok: true });
-});
+}));
 
 function toIstDateStr(iso) {
   if (!iso) return '';
@@ -1560,6 +1573,9 @@ app.patch('/api/users/:id', requireAuth, requireSuperAdmin, asyncHandler(async (
      FROM users u LEFT JOIN stores s ON u.store_id = s.id WHERE u.id = ?`,
     existing.id
   );
+  if (active === false) {
+    await db.run('DELETE FROM user_sessions WHERE user_id = ?', existing.id);
+  }
   res.json({ ...updated, active: Boolean(updated.active) });
 }));
 
@@ -1567,6 +1583,7 @@ app.delete('/api/users/:id', requireAuth, requireSuperAdmin, asyncHandler(async 
   if (req.params.id === req.user.id) {
     return res.status(400).json({ detail: 'You cannot delete your own active account.' });
   }
+  await db.run('DELETE FROM user_sessions WHERE user_id = ?', req.params.id);
   const result = await db.run('DELETE FROM users WHERE id = ?', req.params.id);
   if (result.changes === 0) return res.status(404).json({ detail: 'User not found' });
   res.json({ ok: true });
