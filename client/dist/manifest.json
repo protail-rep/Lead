@@ -1,0 +1,17 @@
+{
+  "name": "Protail LMS",
+  "short_name": "Protail LMS",
+  "description": "Protail LG Best Shop Enterprise Lead Management",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#C40030",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

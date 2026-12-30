@@ -442,6 +442,19 @@ app.get('/api/dashboard', requireAuth, asyncHandler(async (req, res) => {
 }));
 
 // --- LEADS ---
+app.get('/api/leads/latest', requireAuth, asyncHandler(async (req, res) => {
+  const rows = await db.all(
+    `SELECT l.id, l.customer_name, l.customer_mobile, l.product, l.store_id, l.created_at, s.name as store_name
+     FROM leads l
+     LEFT JOIN stores s ON l.store_id = s.id
+     WHERE COALESCE(l.is_deleted, 0) = 0
+     ORDER BY l.created_at DESC
+     LIMIT 20`
+  );
+  const scoped = scopeLeadsForUser(rows, req.user);
+  res.json(scoped[0] || null);
+}));
+
 app.get('/api/leads/check-duplicate', requireAuth, asyncHandler(async (req, res) => {
   const digits = String(req.query.mobile || '').replace(/\D/g, '');
   if (digits.length < 7) return res.json([]);

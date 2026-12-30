@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
+import { api } from '../api';
 import {
   LayoutDashboard,
   Users as UsersIcon,
@@ -10,7 +11,33 @@ import {
   Menu,
   X,
   Trash2,
+  Bell,
+  BellOff,
 } from 'lucide-react';
+
+function playLeadChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const playTone = (freq, start, dur) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(0.25, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + dur);
+    };
+    playTone(880, now, 0.18);
+    playTone(1174.66, now + 0.15, 0.28);
+  } catch {}
+}
 
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -23,7 +50,56 @@ const NAV_ITEMS = [
 
 export default function Layout({ user, onLogout, children }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(
+    () => localStorage.getItem('protail_sound_alerts') !== 'off'
+  );
+  const [newLeadAlert, setNewLeadAlert] = useState(null);
+  const lastSeenIdRef = useRef(null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    let active = true;
+    const checkLatest = async () => {
+      try {
+        const latest = await api('/api/leads/latest');
+        if (!active || !latest) return;
+        if (lastSeenIdRef.current === null) {
+          lastSeenIdRef.current = latest.id;
+          return;
+        }
+        if (latest.id !== lastSeenIdRef.current) {
+          lastSeenIdRef.current = latest.id;
+          if (soundEnabled) playLeadChime();
+          setNewLeadAlert(latest);
+          if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            new Notification(`New Lead — ${latest.store_name || 'Protail LMS'}`, {
+              body: `${latest.customer_name || latest.customer_mobile} · ${latest.product}`,
+              icon: '/icon.svg',
+            });
+          }
+        }
+      } catch {}
+    };
+
+    checkLatest();
+    const timer = setInterval(checkLatest, 15000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [soundEnabled]);
+
+  function toggleSoundAlerts() {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    localStorage.setItem('protail_sound_alerts', next ? 'on' : 'off');
+    if (next) {
+      playLeadChime();
+      if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
+      }
+    }
+  }
 
   const initial = (user?.name || 'R').charAt(0).toUpperCase();
   const isSuperAdmin = user?.role === 'Super Admin';
@@ -81,6 +157,26 @@ export default function Layout({ user, onLogout, children }) {
                 )}
               </NavLink>
             ))}
+            <button
+              onClick={toggleSoundAlerts}
+              className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors"
+            >
+              <span className="flex items-center gap-3">
+                {soundEnabled ? (
+                  <Bell className="w-4 h-4 text-emerald-600 shrink-0" />
+                ) : (
+                  <BellOff className="w-4 h-4 text-slate-400 shrink-0" />
+                )}
+                <span>Sound Alerts</span>
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                  soundEnabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                }`}
+              >
+                {soundEnabled ? 'ON' : 'OFF'}
+              </span>
+            </button>
             <button
               onClick={() => {
                 onLogout();
@@ -141,6 +237,43 @@ export default function Layout({ user, onLogout, children }) {
         </header>
         <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto">{children}</main>
       </div>
+
+      {newLeadAlert && (
+        <div className="fixed bottom-4 right-4 z-50 max-w-sm bg-slate-950 text-white rounded-2xl shadow-xl border border-slate-800 p-4 flex items-start gap-3">
+          <div className="p-2 rounded-xl bg-[#C40030] text-white shrink-0">
+            <Bell className="w-4 h-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-rose-400">
+              New Lead Alert
+            </div>
+            <div className="text-sm font-bold truncate mt-0.5">
+              {newLeadAlert.customer_name || newLeadAlert.customer_mobile}
+            </div>
+            <div className="text-xs text-slate-300 truncate">
+              {newLeadAlert.product} · {newLeadAlert.store_name || 'Store'}
+            </div>
+            <div className="mt-2 flex items-center gap-3">
+              <button
+                onClick={() => {
+                  const leadId = newLeadAlert.id;
+                  setNewLeadAlert(null);
+                  navigate(`/leads/${leadId}`);
+                }}
+                className="text-xs font-semibold text-emerald-400 hover:underline"
+              >
+                Open lead →
+              </button>
+              <button
+                onClick={() => setNewLeadAlert(null)}
+                className="text-xs text-slate-400 hover:text-white"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
