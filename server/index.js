@@ -161,6 +161,115 @@ const MOTIVATION_QUOTES = [
   '🎉 Turn this enquiry into a 5-star LG Best Shop experience!',
 ];
 
+// --- PUBLIC QUICK-LEAD FORM (Token-Protected, No Login) ---
+async function getOrInitQuickLeadConfig() {
+  const row = await db.get("SELECT value FROM settings WHERE key = 'quick_lead'");
+  if (row) return JSON.parse(row.value);
+  const cfg = { enabled: true, secret: genId('ql').replace('ql_', ''), default_source: 'Direct / Boss' };
+  await db.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', 'quick_lead', JSON.stringify(cfg));
+  return cfg;
+}
+
+app.get('/api/public/quick-lead/meta', asyncHandler(async (req, res) => {
+  const cfg = await getOrInitQuickLeadConfig();
+  if (!cfg.enabled || !req.query.key || req.query.key !== cfg.secret) {
+    return res.status(403).json({ detail: 'Invalid or disabled Quick-Lead link.' });
+  }
+  const stores = await db.all('SELECT id, name, code FROM stores WHERE active = 1 ORDER BY created_at ASC');
+  const users = await db.all('SELECT id, name, store_id, role FROM users WHERE active = 1 ORDER BY name ASC');
+  const catRow = await db.get("SELECT value FROM settings WHERE key = 'product_categories'");
+  const srcRow = await db.get("SELECT value FROM settings WHERE key = 'lead_sources'");
+  res.json({
+    stores,
+    users,
+    product_categories: catRow ? JSON.parse(catRow.value) : null,
+    lead_sources: srcRow ? JSON.parse(srcRow.value) : ['Walk-in', 'Phone', 'WhatsApp', 'Referral'],
+    default_source: cfg.default_source || 'Direct / Boss',
+  });
+}));
+
+app.post('/api/public/quick-lead', asyncHandler(async (req, res) => {
+  const cfg = await getOrInitQuickLeadConfig();
+  if (!cfg.enabled || !req.body?.key || req.body.key !== cfg.secret) {
+    return res.status(403).json({ detail: 'Invalid or disabled Quick-Lead link.' });
+  }
+  const {
+    customer_name = '',
+    customer_mobile,
+    product,
+    source = cfg.default_source || 'Direct / Boss',
+    store_id,
+    assigned_to = '',
+    priority = 'Hot',
+    approx_value = null,
+    remarks = '',
+  } = req.body || {};
+
+  if (!customer_mobile || !product || !store_id) {
+    return res.status(400).json({ detail: 'Mobile, product, and store are required.' });
+  }
+
+  const id = genId('lead');
+  const now = new Date().toISOString();
+  await db.run(
+    `INSERT INTO leads (
+      id, customer_name, customer_mobile, product, source, status,
+      store_id, assigned_to, approx_value, reminder_date, remarks, priority, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, '', ?, ?, ?, ?)`,
+    id,
+    String(customer_name || '').trim(),
+    String(customer_mobile).trim(),
+    product,
+    source,
+    store_id,
+    assigned_to || '',
+    approx_value !== '' && approx_value !== null ? Number(approx_value) : null,
+    String(remarks || '').trim(),
+    ['Hot', 'Warm', 'Cold'].includes(priority) ? priority : 'Hot',
+    now,
+    now
+  );
+
+  await db.run(
+    'INSERT INTO lead_notes (id, lead_id, author_name, author_email, content, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    genId('note'),
+    id,
+    'Quick-Lead Form',
+    '',
+    'Submitted via Quick-Lead mobile link.',
+    now
+  );
+
+  const created = await db.get('SELECT * FROM leads WHERE id = ?', id);
+  const store = await db.get('SELECT name, whatsapp_group_id FROM stores WHERE id = ?', store_id);
+
+  let whatsapp_status = { sent: false };
+  if (store?.whatsapp_group_id) {
+    const timestamp = new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' });
+    const quote = MOTIVATION_QUOTES[Math.floor(Math.random() * MOTIVATION_QUOTES.length)];
+    const msg = [
+      '🌟 FRESH BUSINESS LEAD ALERT 🌟',
+      `📌 Lead Source ${(created.source || 'Direct').toUpperCase()}`,
+      '━━━━━━━━━━━━━━━',
+      `👤 ${(created.customer_name || 'Customer').toUpperCase()} | 📞 ${created.customer_mobile}`,
+      `📺 ${(created.product || '').toUpperCase()}`,
+      created.remarks ? `📝 ${created.remarks.toUpperCase()}` : null,
+      '━━━━━━━━━━━━━━━',
+      `${quote} | 🕒 ${timestamp}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    try {
+      whatsapp_status = await sendWhatsAppGroupMessage(store.whatsapp_group_id, msg);
+    } catch (err) {
+      whatsapp_status = { sent: false, error: err.message };
+    }
+  }
+
+  res.status(201).json({ id: created.id, whatsapp_status });
+}));
+
 // --- HEALTH ---
 app.get('/api/health', asyncHandler(async (req, res) => {
   await db.get('SELECT 1 as ok');
@@ -1492,13 +1601,16 @@ app.get('/api/settings', requireAuth, asyncHandler(async (req, res) => {
   for (const r of rows) {
     result[r.key] = JSON.parse(r.value);
   }
+  if (!result.quick_lead) {
+    result.quick_lead = await getOrInitQuickLeadConfig();
+  }
   const backups = await db.all('SELECT * FROM backup_history ORDER BY created_at DESC LIMIT 30');
   res.json({ ...result, backup_history: backups });
 }));
 
 app.put('/api/settings/:key', requireAuth, requireSuperAdmin, asyncHandler(async (req, res) => {
   const { key } = req.params;
-  const allowed = ['whatsapp_api', 'whatsapp_digest', 'whatsapp_templates', 'lead_sources', 'product_types', 'product_categories', 'backups', 'google_sheets'];
+  const allowed = ['whatsapp_api', 'whatsapp_digest', 'whatsapp_templates', 'quick_lead', 'lead_sources', 'product_types', 'product_categories', 'backups', 'google_sheets'];
   if (!allowed.includes(key)) return res.status(400).json({ detail: 'Invalid settings key' });
   await db.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', key, JSON.stringify(req.body));
   res.json(req.body);

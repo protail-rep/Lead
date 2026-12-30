@@ -11,6 +11,7 @@ import Users from './pages/Users';
 import Settings from './pages/Settings';
 import CsvImport from './pages/CsvImport';
 import DeletedLeads from './pages/DeletedLeads';
+import QuickLead from './pages/QuickLead';
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -46,6 +47,7 @@ export default function App() {
     return (
       <BrowserRouter>
         <Routes>
+          <Route path="/quick-lead" element={<QuickLead />} />
           <Route path="*" element={<Login onLogin={setUser} />} />
         </Routes>
       </BrowserRouter>
@@ -54,70 +56,78 @@ export default function App() {
 
   return (
     <BrowserRouter>
-      <Layout user={user} onLogout={handleLogout}>
-        <Routes>
-          <Route path="/dashboard" element={<Dashboard user={user} />} />
-          <Route path="/leads" element={<Leads user={user} />} />
-          <Route
-            path="/leads/import"
-            element={
-              ['Super Admin', 'Area Sales Manager'].includes(user.role) ? (
-                <CsvImport type="leads" />
-              ) : (
-                <Navigate to="/leads" replace />
-              )
-            }
-          />
-          <Route path="/leads/:id" element={<LeadDetail user={user} />} />
-          <Route
-            path="/stores"
-            element={user.role === 'Super Admin' ? <Stores /> : <Navigate to="/dashboard" replace />}
-          />
-          <Route
-            path="/stores/import"
-            element={
-              user.role === 'Super Admin' ? (
-                <CsvImport type="stores" />
-              ) : (
-                <Navigate to="/dashboard" replace />
-              )
-            }
-          />
-          <Route
-            path="/users"
-            element={
-              user.role === 'Super Admin' ? (
-                <Users user={user} />
-              ) : (
-                <Navigate to="/dashboard" replace />
-              )
-            }
-          />
-          <Route
-            path="/users/import"
-            element={
-              user.role === 'Super Admin' ? (
-                <CsvImport type="users" />
-              ) : (
-                <Navigate to="/dashboard" replace />
-              )
-            }
-          />
-          <Route
-            path="/settings"
-            element={
-              user.role === 'Super Admin' ? <Settings /> : <Navigate to="/dashboard" replace />
-            }
-          />
-          <Route
-            path="/deleted-leads"
-            element={
-              user.role === 'Super Admin' ? <DeletedLeads /> : <Navigate to="/dashboard" replace />
-            }
-          />
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
-        </Routes>
-      </Layout>
+      <Routes>
+        <Route path="/quick-lead" element={<QuickLead />} />
+        <Route
+          path="*"
+          element={
+            <Layout user={user} onLogout={handleLogout}>
+              <Routes>
+                <Route path="/dashboard" element={<Dashboard user={user} />} />
+                <Route path="/leads" element={<Leads user={user} />} />
+                <Route
+                  path="/leads/import"
+                  element={
+                    ['Super Admin', 'Area Sales Manager'].includes(user.role) ? (
+                      <CsvImport type="leads" />
+                    ) : (
+                      <Navigate to="/leads" replace />
+                    )
+                  }
+                />
+                <Route path="/leads/:id" element={<LeadDetail user={user} />} />
+                <Route
+                  path="/stores"
+                  element={user.role === 'Super Admin' ? <Stores /> : <Navigate to="/dashboard" replace />}
+                />
+                <Route
+                  path="/stores/import"
+                  element={
+                    user.role === 'Super Admin' ? (
+                      <CsvImport type="stores" />
+                    ) : (
+                      <Navigate to="/dashboard" replace />
+                    )
+                  }
+                />
+                <Route
+                  path="/users"
+                  element={
+                    user.role === 'Super Admin' ? (
+                      <Users user={user} />
+                    ) : (
+                      <Navigate to="/dashboard" replace />
+                    )
+                  }
+                />
+                <Route
+                  path="/users/import"
+                  element={
+                    user.role === 'Super Admin' ? (
+                      <CsvImport type="users" />
+                    ) : (
+                      <Navigate to="/dashboard" replace />
+                    )
+                  }
+                />
+                <Route
+                  path="/settings"
+                  element={
+                    user.role === 'Super Admin' ? <Settings /> : <Navigate to="/dashboard" replace />
+                  }
+                />
+                <Route
+                  path="/deleted-leads"
+                  element={
+                    user.role === 'Super Admin' ? <DeletedLeads /> : <Navigate to="/dashboard" replace />
+                  }
+                />
+                <Route path="*" element={<Navigate to="/dashboard" replace />} />
+              </Routes>
+            </Layout>
+          }
+        />
+      </Routes>
     </BrowserRouter>
   );
 }
