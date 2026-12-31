@@ -15,6 +15,7 @@ import {
   Download,
   ChevronDown,
   ChevronRight,
+  Plus,
 } from 'lucide-react';
 
 export default function Dashboard({ user }) {
@@ -216,16 +217,26 @@ export default function Dashboard({ user }) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <div className="text-[11px] font-semibold tracking-[0.18em] text-[#C40030] uppercase">
-          Overview
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <div className="text-[11px] font-semibold tracking-[0.18em] text-[#C40030] uppercase">
+            Overview
+          </div>
+          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
+            Welcome back, {user?.name}.
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Here&apos;s what&apos;s happening across your pipeline today.
+          </p>
         </div>
-        <h1 className="mt-1 font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
-          Welcome back, {user?.name}.
-        </h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Here&apos;s what&apos;s happening across your pipeline today.
-        </p>
+        <button
+          type="button"
+          onClick={() => navigate('/leads?new=1')}
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#C40030] hover:bg-[#9E0025] text-white text-sm font-semibold shadow-sm shrink-0"
+        >
+          <Plus className="w-4 h-4" />
+          New Lead
+        </button>
       </div>
 
       {canFilterDashboard && data.asmSupportRequests?.length > 0 && (

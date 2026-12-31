@@ -32,7 +32,7 @@ export default function Leads({ user }) {
   const [toDate, setToDate] = useState(searchParams.get('to') || '');
   const [sort, setSort] = useState(searchParams.get('sort') || 'newest');
 
-  const [modalOpen, setModalOpen] = useState(false);
+  const [modalOpen, setModalOpen] = useState(() => searchParams.get('new') === '1');
   const [duplicates, setDuplicates] = useState([]);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
