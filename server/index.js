@@ -942,6 +942,7 @@ app.get('/api/leads/export', requireAuth, asyncHandler(async (req, res) => {
     'Last Attended By',
     'Last Call Outcome',
     'Remarks',
+    'Invoice / SO No.',
     'SM Review Status',
     'SM Remarks',
     'ASM / Admin Review Status',
@@ -971,6 +972,7 @@ app.get('/api/leads/export', requireAuth, asyncHandler(async (req, res) => {
         l.status,
         l.loss_reason || '',
         l.approx_value ?? '',
+        l.invoice_or_so_no || '',
         fmtDate(l.reminder_date),
         fmtDate(l.last_followed_up_at),
         l.last_followed_up_by || '',
@@ -1005,6 +1007,7 @@ app.post('/api/leads', requireAuth, asyncHandler(async (req, res) => {
     reminder_date = '',
     remarks = '',
     loss_reason = '',
+    invoice_or_so_no = '',
     priority = 'Warm',
   } = req.body || {};
 
@@ -1015,6 +1018,11 @@ app.post('/api/leads', requireAuth, asyncHandler(async (req, res) => {
 
   if (!customer_mobile || !product || !targetStoreId) {
     return res.status(400).json({ detail: 'Mobile, product, and store are required.' });
+  }
+  if (status === 'SUCCESS' && !String(invoice_or_so_no || '').trim()) {
+    return res.status(400).json({
+      detail: 'Invoice No. or Sales Order No. is required when marking a lead as SUCCESS.',
+    });
   }
   if (['LOST', 'DROPPED'].includes(status)) {
     if (!String(loss_reason || '').trim()) {
@@ -1032,8 +1040,8 @@ app.post('/api/leads', requireAuth, asyncHandler(async (req, res) => {
   await db.run(
     `INSERT INTO leads (
       id, customer_name, customer_mobile, product, source, status,
-      store_id, assigned_to, approx_value, reminder_date, remarks, loss_reason, priority, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      store_id, assigned_to, approx_value, reminder_date, remarks, loss_reason, invoice_or_so_no, priority, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     customer_name.trim(),
     customer_mobile.trim(),
@@ -1046,6 +1054,7 @@ app.post('/api/leads', requireAuth, asyncHandler(async (req, res) => {
     reminder_date || '',
     remarks.trim(),
     ['LOST', 'DROPPED'].includes(status) ? String(loss_reason || '').trim() : '',
+    status === 'SUCCESS' ? String(invoice_or_so_no || '').trim() : '',
     ['Hot', 'Warm', 'Cold'].includes(priority) ? priority : 'Warm',
     now,
     now
@@ -1126,9 +1135,22 @@ app.patch('/api/leads/:id', requireAuth, asyncHandler(async (req, res) => {
 
   const nextStatus = fields.status !== undefined ? fields.status : existing.status;
   let nextLossReason = existing.loss_reason || '';
+  let nextInvoiceNo = existing.invoice_or_so_no || '';
   if (fields.status !== undefined) {
-    if (['LOST', 'DROPPED'].includes(fields.status)) {
+    if (fields.status === 'SUCCESS') {
+      nextInvoiceNo =
+        fields.invoice_or_so_no !== undefined
+          ? String(fields.invoice_or_so_no).trim()
+          : nextInvoiceNo;
+      if (!nextInvoiceNo) {
+        return res.status(400).json({
+          detail: 'Invoice No. or Sales Order No. is required when marking a lead as SUCCESS.',
+        });
+      }
+      nextLossReason = '';
+    } else if (['LOST', 'DROPPED'].includes(fields.status)) {
       nextLossReason = fields.loss_reason !== undefined ? String(fields.loss_reason).trim() : nextLossReason;
+      nextInvoiceNo = '';
       if (fields.status !== existing.status) {
         if (!nextLossReason) {
           return res.status(400).json({ detail: `Reason is required when marking a lead as ${fields.status}.` });
@@ -1141,9 +1163,15 @@ app.patch('/api/leads/:id', requireAuth, asyncHandler(async (req, res) => {
       }
     } else {
       nextLossReason = '';
+      nextInvoiceNo = '';
     }
-  } else if (fields.loss_reason !== undefined) {
-    nextLossReason = String(fields.loss_reason).trim();
+  } else {
+    if (fields.loss_reason !== undefined) {
+      nextLossReason = String(fields.loss_reason).trim();
+    }
+    if (fields.invoice_or_so_no !== undefined) {
+      nextInvoiceNo = String(fields.invoice_or_so_no).trim();
+    }
   }
 
   const now = new Date().toISOString();
@@ -1177,6 +1205,7 @@ app.patch('/api/leads/:id', requireAuth, asyncHandler(async (req, res) => {
       reminder_date = ?,
       remarks = ?,
       loss_reason = ?,
+      invoice_or_so_no = ?,
       priority = ?,
       created_at = ?,
       created_at_edited = ?,
@@ -1197,6 +1226,7 @@ app.patch('/api/leads/:id', requireAuth, asyncHandler(async (req, res) => {
     fields.reminder_date !== undefined ? fields.reminder_date : existing.reminder_date,
     fields.remarks !== undefined ? fields.remarks : existing.remarks,
     nextLossReason,
+    nextInvoiceNo,
     ['Hot', 'Warm', 'Cold'].includes(fields.priority) ? fields.priority : (existing.priority || 'Warm'),
     nextCreatedAt,
     nextCreatedAtEdited,
@@ -1212,6 +1242,23 @@ app.patch('/api/leads/:id', requireAuth, asyncHandler(async (req, res) => {
       req.user.name,
       req.user.email,
       `[Original Lead Date Updated] Changed from ${new Date(existing.created_at).toLocaleDateString('en-IN')} to ${new Date(nextCreatedAt).toLocaleDateString('en-IN')}.`,
+      now
+    );
+  }
+
+  if (
+    fields.status !== undefined &&
+    fields.status === 'SUCCESS' &&
+    fields.status !== existing.status &&
+    nextInvoiceNo
+  ) {
+    await db.run(
+      'INSERT INTO lead_notes (id, lead_id, author_name, author_email, content, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      genId('note'),
+      existing.id,
+      req.user.name,
+      req.user.email,
+      `[SUCCESS · Invoice / SO No.] ${nextInvoiceNo}`,
       now
     );
   }

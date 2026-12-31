@@ -46,6 +46,8 @@ export default function LeadDetail({ user }) {
   const [customLossReason, setCustomLossReason] = useState('');
   const [lossRemarks, setLossRemarks] = useState('');
   const [lossError, setLossError] = useState('');
+  const [invoiceNo, setInvoiceNo] = useState('');
+  const [successError, setSuccessError] = useState('');
   const [origDate, setOrigDate] = useState('');
   const [origDateError, setOrigDateError] = useState('');
   const [waTemplates, setWaTemplates] = useState(DEFAULT_WA_TEMPLATES);
@@ -427,6 +429,14 @@ export default function LeadDetail({ user }) {
                 <div className="text-xs text-slate-400">Remarks</div>
                 <div className="text-slate-700 mt-0.5">{lead.remarks || '—'}</div>
               </div>
+              {lead.invoice_or_so_no && (
+                <div className="col-span-2 sm:col-span-3 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                    Invoice / Sales Order No.
+                  </div>
+                  <div className="text-emerald-800 font-semibold mt-0.5">{lead.invoice_or_so_no}</div>
+                </div>
+              )}
               {lead.loss_reason && (
                 <div className="col-span-2 sm:col-span-3">
                   <div className="text-xs text-rose-500 font-semibold">
@@ -571,6 +581,10 @@ export default function LeadDetail({ user }) {
                   setCustomLossReason('');
                   setLossRemarks('');
                   setLossError('');
+                } else if (next === 'SUCCESS') {
+                  setPendingStatus('SUCCESS');
+                  setInvoiceNo(lead.invoice_or_so_no || '');
+                  setSuccessError('');
                 } else {
                   setPendingStatus('');
                   patchLead({ status: next });
@@ -611,7 +625,58 @@ export default function LeadDetail({ user }) {
               </div>
             </div>
 
-            {pendingStatus && (
+            {pendingStatus === 'SUCCESS' && (
+              <div className="pt-2 space-y-2 border-t border-slate-100">
+                <label className="block text-[11px] font-semibold text-emerald-700">
+                  Invoice No. / Sales Order No. *
+                </label>
+                <input
+                  type="text"
+                  placeholder="Enter Invoice No. or Sales Order No.…"
+                  value={invoiceNo}
+                  onChange={(e) => {
+                    setInvoiceNo(e.target.value);
+                    if (successError) setSuccessError('');
+                  }}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-emerald-600 focus:outline-none"
+                />
+                {successError && (
+                  <div className="text-[11px] text-rose-600 font-medium">{successError}</div>
+                )}
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingStatus('');
+                      setSuccessError('');
+                    }}
+                    className="flex-1 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!invoiceNo.trim()) {
+                        setSuccessError('Please enter Invoice No. or Sales Order No.');
+                        return;
+                      }
+                      await patchLead({
+                        status: 'SUCCESS',
+                        invoice_or_so_no: invoiceNo.trim(),
+                      });
+                      setPendingStatus('');
+                      setSuccessError('');
+                    }}
+                    className="flex-1 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                  >
+                    Confirm SUCCESS
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {['LOST', 'DROPPED'].includes(pendingStatus) && (
               <div className="pt-2 space-y-2 border-t border-slate-100">
                 <label className="block text-[11px] font-semibold text-rose-700">
                   Reason for {pendingStatus} *

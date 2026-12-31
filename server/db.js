@@ -224,6 +224,7 @@ async function initDb() {
     ['asm_support_action', "TEXT DEFAULT ''"],
     ['asm_support_resolved_by', "TEXT DEFAULT ''"],
     ['asm_support_resolved_at', "TEXT DEFAULT ''"],
+    ['invoice_or_so_no', "TEXT DEFAULT ''"],
   ]);
 
   const row = await db.get('SELECT COUNT(*) as c FROM stores');

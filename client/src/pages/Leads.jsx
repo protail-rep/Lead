@@ -53,6 +53,7 @@ export default function Leads({ user }) {
     reminder_date: '',
     remarks: '',
     loss_reason: '',
+    invoice_or_so_no: '',
     priority: 'Warm',
   });
 
@@ -210,6 +211,7 @@ export default function Leads({ user }) {
         reminder_date: '',
         remarks: '',
         loss_reason: '',
+        invoice_or_so_no: '',
         priority: 'Warm',
       });
       const params = new URLSearchParams();
@@ -922,6 +924,22 @@ export default function Leads({ user }) {
                   </select>
                 </div>
               </div>
+
+              {form.status === 'SUCCESS' && (
+                <div>
+                  <label className="block text-xs font-semibold text-emerald-700 mb-1">
+                    Invoice No. / Sales Order No. *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Enter Invoice No. or Sales Order No.…"
+                    value={form.invoice_or_so_no}
+                    onChange={(e) => setForm({ ...form, invoice_or_so_no: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+                  />
+                </div>
+              )}
 
               {['LOST', 'DROPPED'].includes(form.status) && (
                 <div>
